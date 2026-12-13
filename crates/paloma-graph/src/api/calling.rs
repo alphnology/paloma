@@ -40,6 +40,9 @@ pub const DISABLE_CONFIRM: &str = "turn calling off, so people can't call the nu
 
 /// What turning SIP off confirms.
 pub const SIP_OFF_CONFIRM: &str = "turn SIP off, so calls stop reaching your SIP servers";
+/// What turning SIP call webhooks off confirms.
+pub const SIP_WEBHOOKS_OFF_CONFIRM: &str =
+    "stop SIP call webhooks, so call_created and terminate stop reaching your endpoint";
 /// What turning voicemail off confirms.
 pub const VOICEMAIL_OFF_CONFIRM: &str = "turn voicemail off";
 /// What emptying the additional codecs confirms.
@@ -52,7 +55,7 @@ pub fn turns_off(calling: &Value) -> bool {
 
 /// The confirmation a whole `calling` object needs (a manifest spec or `calling set
 /// --file`): the same ones `calling disable`, `sip disable`, `voicemail disable` and
-/// `codecs clear` ask, the first that applies.
+/// `codecs clear` ask (and `sip set --no-webhooks`), the first that applies.
 pub fn confirm_for(calling: &Value) -> Option<&'static str> {
     let off =
         |pointer: &str| calling.pointer(pointer).and_then(Value::as_str) == Some(status(false));
@@ -60,6 +63,8 @@ pub fn confirm_for(calling: &Value) -> Option<&'static str> {
         Some(DISABLE_CONFIRM)
     } else if off("/sip/status") {
         Some(SIP_OFF_CONFIRM)
+    } else if off("/sip/webhook_delivery") {
+        Some(SIP_WEBHOOKS_OFF_CONFIRM)
     } else if off("/voicemail/status") {
         Some(VOICEMAIL_OFF_CONFIRM)
     } else if calling
@@ -179,15 +184,27 @@ pub struct SipServer {
     pub port: u16,
 }
 
-/// Turn SIP on with these servers. `tgrp` and `context` become each server's request-URI
-/// user parameters.
-pub fn set_sip(
-    phone_number_id: &str,
-    servers: &[SipServer],
-    tgrp: Option<&str>,
-    context: Option<&str>,
-    enable_calling: bool,
-) -> Request {
+/// How `sip set` writes SIP.
+#[derive(Debug, Default)]
+pub struct SipSettings<'a> {
+    /// Request-URI user parameters, put on every server.
+    pub tgrp: Option<&'a str>,
+    pub context: Option<&'a str>,
+    /// `webhook_delivery`; `None` leaves it out of the body. Meta's settings read doesn't
+    /// report it, so there is no current value to carry over.
+    pub webhook_delivery: Option<Toggle>,
+    /// Also turn calling itself on.
+    pub enable_calling: bool,
+}
+
+/// Turn SIP on with these servers.
+pub fn set_sip(phone_number_id: &str, servers: &[SipServer], sip: &SipSettings<'_>) -> Request {
+    let SipSettings {
+        tgrp,
+        context,
+        webhook_delivery,
+        enable_calling,
+    } = *sip;
     let mut params = Map::new();
     for (key, value) in [("tgrp", tgrp), ("context", context)] {
         if let Some(v) = value.filter(|v| !v.is_empty()) {
@@ -208,10 +225,11 @@ pub fn set_sip(
     if enable_calling {
         calling.insert("status".into(), status(true).into());
     }
-    calling.insert(
-        "sip".into(),
-        json!({ "status": status(true), "servers": servers }),
-    );
+    let mut sip = json!({ "status": status(true), "servers": servers });
+    if let Some(delivery) = webhook_delivery {
+        sip["webhook_delivery"] = delivery.as_str().into();
+    }
+    calling.insert("sip".into(), sip);
     set(phone_number_id, Value::Object(calling))
 }
 
@@ -365,16 +383,40 @@ mod tests {
                 port: 5060,
             },
         ];
-        let body = calling(&set_sip("1", &servers, Some("t"), Some(""), true));
+        let sip = SipSettings {
+            tgrp: Some("t"),
+            context: Some(""),
+            enable_calling: true,
+            ..SipSettings::default()
+        };
+        let body = calling(&set_sip("1", &servers, &sip));
         assert_eq!(body["status"], "ENABLED");
         assert_eq!(
             body["sip"]["servers"][1]["request_uri_user_params"],
             json!({ "tgrp": "t" })
         );
-        let bare = calling(&set_sip("1", &servers[..1], None, None, false));
+        let bare = calling(&set_sip("1", &servers[..1], &SipSettings::default()));
         assert_eq!(
             bare,
             json!({ "sip": { "status": "ENABLED", "servers": [{ "hostname": "a", "port": 5061 }] } })
+        );
+        let webhooks = SipSettings {
+            webhook_delivery: Some(Toggle::Enabled),
+            ..SipSettings::default()
+        };
+        assert_eq!(
+            calling(&set_sip("1", &servers[..1], &webhooks))["sip"]["webhook_delivery"],
+            "ENABLED"
+        );
+    }
+
+    #[test]
+    fn sip_webhooks_off_confirms() {
+        let off = json!({ "sip": { "webhook_delivery": "DISABLED" } });
+        assert_eq!(confirm_for(&off), Some(SIP_WEBHOOKS_OFF_CONFIRM));
+        assert_eq!(
+            confirm_for(&json!({ "sip": { "webhook_delivery": "ENABLED" } })),
+            None
         );
     }
 

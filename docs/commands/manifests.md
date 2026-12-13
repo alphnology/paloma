@@ -138,9 +138,11 @@ compared whole, since Meta replaces them wholesale). Read-only, Meta-managed fie
 ## Per-kind notes
 
 - **Calling** maps to the `/settings` `calling` object. Remember that enabling SIP
-  routes calls as SIP INVITEs and stops the `calls` webhook. A document that turns calling,
-  SIP or voicemail off, or empties `audio.additionalCodecs`, confirms first, like the
-  matching `calling` commands.
+  routes calls as SIP INVITEs and stops Graph call signalling. A document that turns calling,
+  SIP, SIP call webhooks (`sip.webhookDelivery: DISABLED`) or voicemail off, or empties
+  `audio.additionalCodecs`, confirms first, like the matching `calling` commands. Meta's
+  settings read doesn't report `sip.webhookDelivery`, so it isn't exported and a document
+  that sets it always plans a change.
 - **Profile** maps to the business profile. The profile photo is read-only here and
   is not exported or applied.
 - **Number** exports an observational snapshot plus writable search visibility.
