@@ -12,6 +12,7 @@ pub fn template() -> Value {
         "status": "",
         "callIconVisibility": "",
         "callbackPermissionStatus": "",
+        "callPermissionMode": "",
         "callIcons": { "restrictToUserCountries": [] },
         "sip": { "status": "", "servers": [] },
         "srtpKeyExchangeProtocol": "",

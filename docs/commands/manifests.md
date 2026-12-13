@@ -21,6 +21,7 @@ spec:
   status: ENABLED
   callIconVisibility: DEFAULT
   callbackPermissionStatus: ENABLED
+  callPermissionMode: ALLOW_APPROVED_PERMISSION_ONLY
   sip:
     status: ENABLED
     servers:
