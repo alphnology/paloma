@@ -13,7 +13,9 @@ answering calls) is a separate, larger surface and is not implemented.
 ## `paloma calling get`
 
 Show the current calling config (status, call-icon visibility, callback
-permission, call hours, SIP, audio codecs, voicemail).
+permission, call permission mode, call hours, SIP, audio codecs, voicemail). To hear about
+changes to these settings, including the permission mode, subscribe to the
+`account_settings_update` webhook field.
 
 ```bash
 paloma calling get
@@ -27,8 +29,14 @@ Turn calling on or off for the active number.
 
 ```bash
 paloma calling enable
+paloma calling enable --permission-mode unless-revoked   # and opt in, in one request
 paloma calling disable              # confirms; --yes to skip
 ```
+
+`--permission-mode` is the same setting as on `calling set`. Without it, `enable` keeps the
+current mode. When no mode was ever set, Meta picks `unless-revoked` for numbers eligible for
+quality-based calling, and `approved-only` for the rest unless the number was already set up to
+call without prior approval.
 
 ## `paloma calling set`
 
@@ -45,6 +53,7 @@ first.
 | `--icon-country <CC,...>` | Show the call button only to people whose phone numbers are from these countries |
 | `--icon-everywhere` | Show the call button in every country again |
 | `--srtp` | `DTLS` (Meta's default) \| `SDES`, the SRTP key exchange for SIP calls |
+| `--permission-mode` | `approved-only` \| `unless-revoked` (or Meta's `ALLOW_APPROVED_PERMISSION_ONLY` \| `ALLOW_UNLESS_PERMISSION_REVOKED`): call only people who approved it, or opt in to quality-based calling |
 | `--file <json>` | A full `calling` object (mutually exclusive with the flags above) |
 
 ```bash
@@ -52,6 +61,7 @@ paloma calling set --call-icon DISABLE_ALL
 paloma calling set --callback-permission
 paloma calling set --icon-country DO,US
 paloma calling set --srtp SDES
+paloma calling set --permission-mode approved-only     # opt out of quality-based calling
 
 # other settings through the escape hatch
 paloma calling set --file calling.json
@@ -60,6 +70,14 @@ paloma calling set --file calling.json
 `--icon-country` takes two-letter codes, repeated or comma-separated, and a bad code exits `5`
 before any request. It goes by the country of the person's phone number, not where they are.
 Meta doesn't return `srtp_key_exchange_protocol` in `calling get` until it's been set.
+
+`unless-revoked` opts in to quality-based business-initiated calling. The number must be eligible,
+have calling enabled and have business-initiated calling available, so to switch calling on and
+opt in together use `calling enable --permission-mode unless-revoked`. Meta refuses a number
+that isn't eligible, or was recently restricted for calling quality, with error 138039 (exit `1`,
+with Meta's reason). Meta's other calling availability errors apply when calling or
+business-initiated calling isn't available. `approved-only` works on any number. It doesn't turn
+calling off or revoke the permissions people already gave.
 
 All writes support `--dry-run`, which prints the exact POST body without sending.
 Partial updates are merged server-side, so you only send the fields you change.
@@ -140,6 +158,8 @@ paloma calling permission US.13491208655302741918 -q     # just the status
 
 Shows whether you can call this person, and how much of each limit is used for sending permission
 requests and starting calls. A successful read exits `0` even when the status is `no_permission`.
+On a number using quality-based calling, Meta also reports `permanent` when nothing is stored,
+so there `permanent` means callable and doesn't by itself show that the person approved.
 
 ## `paloma calling analytics`
 

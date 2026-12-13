@@ -280,6 +280,115 @@ async fn calling_set_restricts_icons_and_sets_srtp() {
 }
 
 #[tokio::test]
+async fn calling_permission_mode_on_set_and_enable() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    for calling in [
+        json!({"call_permission_mode":"ALLOW_UNLESS_PERMISSION_REVOKED"}),
+        json!({"status":"ENABLED","call_permission_mode":"ALLOW_UNLESS_PERMISSION_REVOKED"}),
+        json!({"status":"ENABLED"}),
+        json!({"call_permission_mode":"ALLOW_APPROVED_PERMISSION_ONLY"}),
+    ] {
+        Mock::given(method("POST"))
+            .and(path(format!("/{V}/{PHONE}/settings")))
+            .and(body_json(
+                json!({"messaging_product":"whatsapp","calling":calling}),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true})))
+            .expect(1)
+            .mount(&graph)
+            .await;
+    }
+    // Short names and Meta's own values both work.
+    paloma(Some(&graph), &home)
+        .args(["calling", "set", "--permission-mode", "unless-revoked"])
+        .assert()
+        .success();
+    paloma(Some(&graph), &home)
+        .args([
+            "calling",
+            "enable",
+            "--permission-mode",
+            "allow_unless_permission_revoked",
+        ])
+        .assert()
+        .success();
+    paloma(Some(&graph), &home)
+        .args(["calling", "enable"])
+        .assert()
+        .success();
+    paloma(Some(&graph), &home)
+        .args(["calling", "set", "--permission-mode", "approved-only"])
+        .assert()
+        .success();
+    // Dry-run prints the one combined body and sends nothing (every mock expects exactly 1).
+    paloma(Some(&graph), &home)
+        .args([
+            "calling",
+            "enable",
+            "--permission-mode",
+            "unless-revoked",
+            "--dry-run",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success()
+        .stdout(
+            predicate::str::contains(
+                r#""call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED""#,
+            )
+            .and(predicate::str::contains(r#""status": "ENABLED""#)),
+        );
+    // Bad values and --file are usage errors that spend no request.
+    paloma(Some(&graph), &home)
+        .args(["calling", "set", "--permission-mode", "always"])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains("approved-only, unless-revoked"));
+    paloma(Some(&graph), &home)
+        .args([
+            "calling",
+            "set",
+            "--permission-mode",
+            "approved-only",
+            "-f",
+            "x.json",
+        ])
+        .assert()
+        .code(2)
+        .stdout("")
+        .stderr(predicate::str::contains("--file"));
+}
+
+#[tokio::test]
+async fn calling_ineligible_permission_mode_explains_138039() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    Mock::given(method("POST"))
+        .and(path(format!("/{V}/{PHONE}/settings")))
+        .and(body_json(json!({"messaging_product":"whatsapp",
+            "calling":{"call_permission_mode":"ALLOW_UNLESS_PERMISSION_REVOKED"}})))
+        .respond_with(ResponseTemplate::new(400).set_body_json(json!({"error":{
+            "message":"Calling not available",
+            "code":138_039,
+            "error_data":{"details":"Number not eligible for quality-based calling"},
+        }})))
+        .expect(1)
+        .mount(&graph)
+        .await;
+    paloma(Some(&graph), &home)
+        .args(["calling", "set", "--permission-mode", "unless-revoked"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(
+            predicate::str::contains("not eligible").and(predicate::str::contains("approved-only")),
+        );
+}
+
+#[tokio::test]
 async fn calling_set_pairs_callback_permission_and_leaves_status_to_enable() {
     let graph = MockServer::start().await;
     let home = TempDir::new().unwrap();

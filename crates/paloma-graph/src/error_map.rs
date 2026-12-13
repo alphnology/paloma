@@ -122,6 +122,11 @@ const fn hint(code: i64) -> Option<&'static str> {
             "max-price delivery isn't available in this user's country; send to a supported \
              country or use a template without optimization_spec",
         ),
+        138_039 => Some(
+            "this number can't use quality-based calling now; use ALLOW_APPROVED_PERMISSION_ONLY \
+             (--permission-mode approved-only) and call people who approved it, and if you were \
+             enabling calling, run paloma calling enable without the mode",
+        ),
         _ => None,
     }
 }
@@ -249,6 +254,7 @@ mod tests {
             (131_065, "optimization_spec", 1),
             (147_006, "WhatsApp Business app", 1),
             (147_007, "number username delete", 1),
+            (138_039, "approved-only", 1),
         ] {
             let e = map_error(400, &body(code, "Meta says no"));
             let text = e.to_string();

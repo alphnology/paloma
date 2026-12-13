@@ -73,9 +73,17 @@ pub fn confirm_for(calling: &Value) -> Option<&'static str> {
     }
 }
 
-/// Turn calling on or off.
-pub fn set_status(phone_number_id: &str, enabled: bool) -> Request {
-    set(phone_number_id, json!({ "status": status(enabled) }))
+/// Turn calling on or off. Meta lets enabling set the permission mode in the same request.
+pub fn set_status(
+    phone_number_id: &str,
+    enabled: bool,
+    permission_mode: Option<PermissionMode>,
+) -> Request {
+    let mut calling = json!({ "status": status(enabled) });
+    if let Some(mode) = permission_mode {
+        calling["call_permission_mode"] = mode.as_str().into();
+    }
+    set(phone_number_id, calling)
 }
 
 fn status(enabled: bool) -> &'static str {
@@ -115,6 +123,14 @@ wire_enum!(
     Srtp { Dtls => "DTLS", Sdes => "SDES" }
 );
 wire_enum!(
+    /// Whether business-initiated calls need approved permission (opted out of quality-based
+    /// calling) or go ahead unless the person declined or revoked it (opted in).
+    PermissionMode {
+        ApprovedOnly => "ALLOW_APPROVED_PERMISSION_ONLY",
+        UnlessRevoked => "ALLOW_UNLESS_PERMISSION_REVOKED",
+    }
+);
+wire_enum!(
     /// Additional audio codecs.
     Codec { Pcma => "PCMA", Pcmu => "PCMU" }
 );
@@ -132,6 +148,8 @@ pub struct Settings {
     /// `Some(empty)` shows the call button in every country again.
     pub icon_countries: Option<Vec<String>>,
     pub srtp_key_exchange_protocol: Option<Srtp>,
+    /// Meta keeps the current mode when this is left out.
+    pub call_permission_mode: Option<PermissionMode>,
 }
 
 impl Settings {
@@ -157,6 +175,10 @@ impl Settings {
         put(
             "srtp_key_exchange_protocol",
             self.srtp_key_exchange_protocol.map(Srtp::as_str),
+        );
+        put(
+            "call_permission_mode",
+            self.call_permission_mode.map(PermissionMode::as_str),
         );
         if let Some(countries) = &self.icon_countries {
             m.insert(
@@ -351,6 +373,26 @@ mod tests {
             ..Settings::default()
         };
         assert!(!everywhere.is_empty());
+        let opt_in = Settings {
+            call_permission_mode: Some(PermissionMode::UnlessRevoked),
+            ..Settings::default()
+        };
+        assert_eq!(
+            calling(&set_settings("1", &opt_in)),
+            json!({ "call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED" })
+        );
+    }
+
+    #[test]
+    fn enable_can_set_the_permission_mode() {
+        assert_eq!(
+            calling(&set_status("1", true, Some(PermissionMode::ApprovedOnly))),
+            json!({ "status": "ENABLED", "call_permission_mode": "ALLOW_APPROVED_PERMISSION_ONLY" })
+        );
+        assert_eq!(
+            calling(&set_status("1", false, None)),
+            json!({ "status": "DISABLED" })
+        );
     }
 
     #[test]

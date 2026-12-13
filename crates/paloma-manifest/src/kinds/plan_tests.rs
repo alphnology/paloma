@@ -71,6 +71,20 @@ async fn calling_is_in_sync_when_live_matches_and_confirms_turning_things_off() 
         .unwrap();
     assert!(same.in_sync() && same.confirm.is_none());
 
+    let opt_in = plan(
+        &server,
+        Kind::Calling,
+        json!({ "call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(opt_in.requests.len(), 1);
+    assert_eq!(
+        opt_in.requests[0].json_body().unwrap()["calling"],
+        json!({ "call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED" })
+    );
+    assert!(opt_in.confirm.is_none(), "the mode never turns calling off");
+
     let off = plan(&server, Kind::Calling, json!({ "status": "DISABLED" }))
         .await
         .unwrap();

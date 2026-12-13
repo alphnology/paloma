@@ -23,7 +23,11 @@ pub enum CallingCommand {
         sip_credentials: bool,
     },
     /// Turn calling on.
-    Enable,
+    Enable {
+        /// Whether business-initiated calls need approved permission; kept as is when left out.
+        #[arg(long, value_enum, ignore_case = true)]
+        permission_mode: Option<PermissionMode>,
+    },
     /// Turn calling off.
     Disable,
     /// Update calling settings.
@@ -76,6 +80,15 @@ cli_enum!(
     /// The guide's values; see `paloma_graph::api::calling::Srtp`.
     Srtp => Srtp { Dtls, Sdes }
 );
+cli_enum!(pub PermissionMode => PermissionMode {
+    /// Call only people who approved it (ALLOW_APPROVED_PERMISSION_ONLY).
+    #[value(name = "approved-only", alias = "ALLOW_APPROVED_PERMISSION_ONLY")]
+    ApprovedOnly,
+    /// Call anyone who hasn't declined or revoked permission, on eligible numbers
+    /// (ALLOW_UNLESS_PERMISSION_REVOKED).
+    #[value(name = "unless-revoked", alias = "ALLOW_UNLESS_PERMISSION_REVOKED")]
+    UnlessRevoked,
+});
 cli_enum!(VoicemailTrigger => VoicemailTrigger {
     /// You reject the call.
     Reject,
@@ -104,10 +117,14 @@ pub struct Set {
     /// SRTP key exchange protocol for SIP calls.
     #[arg(long, value_enum, ignore_case = true)]
     srtp: Option<Srtp>,
+    /// Whether business-initiated calls need approved permission (opt out of or in to
+    /// quality-based calling).
+    #[arg(long, value_enum, ignore_case = true)]
+    permission_mode: Option<PermissionMode>,
     /// A full `calling` object (JSON) for settings without a flag (status, video, ...).
     #[arg(short = 'f', long, conflicts_with_all = [
         "call_icon", "callback_permission", "no_callback_permission", "icon_countries",
-        "icon_everywhere", "srtp",
+        "icon_everywhere", "srtp", "permission_mode",
     ])]
     file: Option<PathBuf>,
 }
@@ -208,8 +225,10 @@ impl CallingCommand {
             Self::Hours(_) | Self::Permission { .. } | Self::Analytics(_) | Self::Get { .. } => {
                 unreachable!("handled above")
             }
-            Self::Enable => calling::set_status(&phone(app)?, true),
-            Self::Disable => calling::set_status(&phone(app)?, false),
+            Self::Enable { permission_mode } => {
+                calling::set_status(&phone(app)?, true, permission_mode.map(Into::into))
+            }
+            Self::Disable => calling::set_status(&phone(app)?, false, None),
             Self::Set(a) => return set(app, a).await,
             Self::Sip(Sip::Set(a)) => {
                 let servers = a
@@ -293,11 +312,12 @@ async fn set(app: &App, a: Set) -> Result<()> {
         ),
         icon_countries,
         srtp_key_exchange_protocol: a.srtp.map(Into::into),
+        call_permission_mode: a.permission_mode.map(Into::into),
     };
     if settings.is_empty() {
         return Err(Error::validation(
             "pass at least one of --call-icon, --[no-]callback-permission, --icon-country, \
-             --icon-everywhere, --srtp, --file",
+             --icon-everywhere, --srtp, --permission-mode, --file",
         ));
     }
     let phone = app.phone()?;
