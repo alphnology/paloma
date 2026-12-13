@@ -35,8 +35,8 @@ paloma calling disable              # confirms; --yes to skip
 Update part of the config. Turn calling itself on or off with `calling enable` and
 `calling disable`. For settings without a flag, such as `video`, use the `--file` escape
 hatch with a full `calling` object. Enum values are case-insensitive. Like the matching
-commands, a `--file` that turns calling, SIP or voicemail off or empties the codecs confirms
-first.
+commands, a `--file` that turns calling, SIP, SIP call webhooks or voicemail off or empties
+the codecs confirms first.
 
 | Flag | Values |
 |------|--------|
@@ -70,14 +70,23 @@ Configure the SIP server(s) calls are routed to. `set` does a full replace of th
 server list; `--server` takes `host` or `host:port` (port defaults to 5061), and you can
 repeat it or use commas. `--enable-calling` flips `calling.status` to ENABLED in the same request.
 
+`--webhooks` turns on SIP call webhooks (`sip.webhook_delivery`, off by default), and
+`--no-webhooks` turns them off and confirms. Meta's settings read doesn't report
+`webhook_delivery`, and its docs don't say whether a `sip` write without it keeps the old
+value, so pass `--webhooks` every time you run `set` on a number that uses them.
+
 ```bash
 paloma calling sip set --server pbx.acme.com:5061 --enable-calling
 paloma calling sip set --server pbx.acme.com --tgrp sales --context support
+paloma calling sip set --server pbx.acme.com --webhooks
 paloma calling sip disable          # confirms
 ```
 
-> Enabling SIP routes inbound calls as SIP INVITEs to your server, and the `calls`
-> webhook stops being delivered (it is one or the other). The Meta-generated SIP
+> Enabling SIP routes calls as SIP INVITEs to your server, so Graph call signalling
+> (`connect` with SDP, pre-accept, accept) stops working on the number. With `--webhooks`, and
+> a subscription to the `calls` webhook field, Meta still sends `call_created` and `terminate`
+> for SIP calls. These carry no SDP, so they let your messaging system log calls but not
+> answer them. Match them to SIP sessions with the `x-wa-meta-wacid` header. The Meta-generated SIP
 > password is read with `paloma calling get --sip-credentials`; `app_id` and the
 > password are managed by Meta and are never sent on a write.
 

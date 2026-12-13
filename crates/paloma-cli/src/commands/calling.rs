@@ -167,6 +167,12 @@ pub struct SipSet {
     /// Also set calling status to ENABLED.
     #[arg(long)]
     enable_calling: bool,
+    /// Send `call_created` and `terminate` webhooks for SIP calls (needs the `calls` field).
+    #[arg(long, overrides_with = "no_webhooks")]
+    webhooks: bool,
+    /// Stop SIP call webhooks.
+    #[arg(long, overrides_with = "webhooks")]
+    no_webhooks: bool,
 }
 
 #[derive(Debug, Subcommand)]
@@ -200,6 +206,7 @@ impl CallingCommand {
         let confirm = match &command {
             Self::Disable => Some(calling::DISABLE_CONFIRM),
             Self::Sip(Sip::Disable) => Some(calling::SIP_OFF_CONFIRM),
+            Self::Sip(Sip::Set(a)) if a.no_webhooks => Some(calling::SIP_WEBHOOKS_OFF_CONFIRM),
             Self::Voicemail(Voicemail::Disable) => Some(calling::VOICEMAIL_OFF_CONFIRM),
             Self::Codecs(Codecs::Clear) => Some(calling::CODECS_CLEAR_CONFIRM),
             _ => None,
@@ -211,20 +218,7 @@ impl CallingCommand {
             Self::Enable => calling::set_status(&phone(app)?, true),
             Self::Disable => calling::set_status(&phone(app)?, false),
             Self::Set(a) => return set(app, a).await,
-            Self::Sip(Sip::Set(a)) => {
-                let servers = a
-                    .servers
-                    .iter()
-                    .map(|s| parse_server(s))
-                    .collect::<Result<Vec<_>>>()?;
-                calling::set_sip(
-                    &phone(app)?,
-                    &servers,
-                    a.tgrp.as_deref(),
-                    a.context.as_deref(),
-                    a.enable_calling,
-                )
-            }
+            Self::Sip(Sip::Set(a)) => sip_set(app, &a)?,
             Self::Sip(Sip::Disable) => calling::disable_sip(&phone(app)?),
             Self::Codecs(Codecs::Set { codecs }) => {
                 let codecs: Vec<calling::Codec> = codecs.into_iter().map(Into::into).collect();
@@ -249,6 +243,30 @@ impl CallingCommand {
         }
         app.send_and_emit(&req, no_id).await
     }
+}
+
+/// The `sip set` request. Without `--[no-]webhooks` it leaves `webhook_delivery` out.
+fn sip_set(app: &App, a: &SipSet) -> Result<paloma_graph::Request> {
+    let servers = a
+        .servers
+        .iter()
+        .map(|s| parse_server(s))
+        .collect::<Result<Vec<_>>>()?;
+    let phone = app.phone()?;
+    let webhook_delivery = toggle(a.webhooks, a.no_webhooks).map(|on| {
+        if on {
+            calling::Toggle::Enabled
+        } else {
+            calling::Toggle::Disabled
+        }
+    });
+    let sip = calling::SipSettings {
+        tgrp: a.tgrp.as_deref(),
+        context: a.context.as_deref(),
+        webhook_delivery,
+        enable_calling: a.enable_calling,
+    };
+    Ok(calling::set_sip(phone, &servers, &sip))
 }
 
 async fn set(app: &App, a: Set) -> Result<()> {

@@ -85,6 +85,19 @@ async fn calling_is_in_sync_when_live_matches_and_confirms_turning_things_off() 
     .await
     .unwrap();
     assert_eq!(sip_off.confirm, Some(calling::SIP_OFF_CONFIRM));
+
+    let webhooks_off = plan(
+        &server,
+        Kind::Calling,
+        json!({ "sip": { "webhook_delivery": "DISABLED" } }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(webhooks_off.requests.len(), 1);
+    assert_eq!(
+        webhooks_off.confirm,
+        Some(calling::SIP_WEBHOOKS_OFF_CONFIRM)
+    );
     assert_eq!(writes(&server).await, 0, "planning never writes");
 }
 

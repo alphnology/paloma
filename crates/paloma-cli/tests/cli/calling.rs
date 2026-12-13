@@ -336,6 +336,10 @@ async fn calling_sip_set_splits_servers_on_commas() {
         .success();
     let body: Value =
         serde_json::from_slice(&graph.received_requests().await.unwrap()[0].body).unwrap();
+    assert!(
+        body["calling"]["sip"].get("webhook_delivery").is_none(),
+        "no flag, no webhook_delivery"
+    );
     let hosts: Vec<_> = body["calling"]["sip"]["servers"]
         .as_array()
         .unwrap()
@@ -349,6 +353,46 @@ async fn calling_sip_set_splits_servers_on_commas() {
             (json!("b.example.com"), json!(5060)),
         ]
     );
+}
+
+#[tokio::test]
+async fn calling_sip_set_webhooks_pair_confirms_turning_off() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    for delivery in ["ENABLED", "DISABLED"] {
+        Mock::given(method("POST"))
+            .and(path(format!("/{V}/{PHONE}/settings")))
+            .and(body_json(
+                json!({"messaging_product":"whatsapp","calling":{"sip":{
+                    "status":"ENABLED",
+                    "servers":[{"hostname":"h","port":5061}],
+                    "webhook_delivery":delivery,
+                }}}),
+            ))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true})))
+            .expect(1)
+            .mount(&graph)
+            .await;
+    }
+    let sip_set = ["calling", "sip", "set", "--server", "h"];
+    paloma(Some(&graph), &home)
+        .args(sip_set)
+        .arg("--webhooks")
+        .assert()
+        .success();
+    // Turning delivery off confirms: refused without a TTY (exit 5), sent under --yes.
+    paloma(Some(&graph), &home)
+        .args(sip_set)
+        .arg("--no-webhooks")
+        .assert()
+        .code(5)
+        .stdout("")
+        .stderr(predicate::str::contains("--yes"));
+    paloma(Some(&graph), &home)
+        .args(sip_set)
+        .args(["--no-webhooks", "--yes"])
+        .assert()
+        .success();
 }
 
 #[test]
