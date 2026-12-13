@@ -130,4 +130,4 @@ paloma apply -f calling.yaml           # only after the user approves the diff
 2. Map the exit code using the table above.
 3. Re-run with `-v` to see the request. Never paste the token into the conversation.
 4. For command details, see the docs at
-   https://github.com/hectorvent/paloma/tree/main/docs.
+   https://github.com/alphnology/paloma/tree/main/docs.

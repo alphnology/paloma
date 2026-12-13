@@ -12,8 +12,8 @@
 Send messages and templates, configure calling and webhooks, and manage your whole
 WhatsApp Business setup as version-controlled YAML, from your terminal.
 
-[![CI](https://github.com/hectorvent/paloma/actions/workflows/ci.yml/badge.svg)](https://github.com/hectorvent/paloma/actions/workflows/ci.yml)
-[![GitHub release](https://img.shields.io/github/v/release/hectorvent/paloma)](https://github.com/hectorvent/paloma/releases/latest)
+[![CI](https://github.com/alphnology/paloma/actions/workflows/ci.yml/badge.svg)](https://github.com/alphnology/paloma/actions/workflows/ci.yml)
+[![GitHub release](https://img.shields.io/github/v/release/alphnology/paloma)](https://github.com/alphnology/paloma/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange)](https://www.rust-lang.org/)
 
@@ -40,17 +40,17 @@ into a file you can review in a pull request.
 > emulator, it doesn't use the WhatsApp Web protocol, and it isn't a SIP server. Meta's
 > permissions, policies and charges still apply. To run your code against a local
 > emulator instead, with no Meta account, see its companion,
-> [Palomar](https://github.com/hectorvent/palomar).
+> [Palomar](https://github.com/alphnology/palomar).
 
 ## Quick start
 
 **1. Install.** Download the archive for your platform from the
-[latest GitHub Release](https://github.com/hectorvent/paloma/releases/latest). Each one
+[latest GitHub Release](https://github.com/alphnology/paloma/releases/latest). Each one
 ships the binary, man pages and shell completions. Or build from source with a Rust
 toolchain:
 
 ```bash
-git clone https://github.com/hectorvent/paloma.git && cd paloma
+git clone https://github.com/alphnology/paloma.git && cd paloma
 cargo install --path crates/paloma-cli
 paloma completion zsh > "${fpath[1]}/_paloma"   # optional: tab completion
 ```
@@ -399,7 +399,7 @@ config changes. Install it for your user:
 
 ```bash
 mkdir -p ~/.claude/skills/paloma
-curl -fsSL https://raw.githubusercontent.com/hectorvent/paloma/main/skills/paloma/SKILL.md \
+curl -fsSL https://raw.githubusercontent.com/alphnology/paloma/main/skills/paloma/SKILL.md \
   -o ~/.claude/skills/paloma/SKILL.md
 ```
 
@@ -435,7 +435,7 @@ step-by-step for adding a command or a manifest kind. Commits follow
 GitHub Releases.
 
 Bug reports, docs fixes and real-world use cases are welcome. If paloma saves you time,
-[a star](https://github.com/hectorvent/paloma) helps others find it.
+[a star](https://github.com/alphnology/paloma) helps others find it.
 
 ## License
 

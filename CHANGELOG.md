@@ -7,17 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.1.1](https://github.com/hectorvent/paloma/compare/v0.1.0...v0.1.1) - 2026-12-07
+## [0.1.1](https://github.com/alphnology/paloma/compare/v0.1.0...v0.1.1) - 2026-12-07
 
 ### Fixed
 
-- *(deps)* replace humantime with jiff and patch RustSec advisories ([#3](https://github.com/hectorvent/paloma/pull/3))
+- *(deps)* replace humantime with jiff and patch RustSec advisories ([#3](https://github.com/alphnology/paloma/pull/3))
 
 ### Other
 
 - refresh the README and add an agent skill
 
-## [0.1.0](https://github.com/hectorvent/paloma/releases/tag/v0.1.0) - 2026-11-10
+## [0.1.0](https://github.com/alphnology/paloma/releases/tag/v0.1.0) - 2026-11-10
 
 ### Added
 

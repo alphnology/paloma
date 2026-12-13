@@ -6,7 +6,7 @@ code conventions and [docs/architecture.md](docs/architecture.md) how the tool i
 ## Setup
 
 ```sh
-git clone https://github.com/hectorvent/paloma && cd paloma
+git clone https://github.com/alphnology/paloma && cd paloma
 git config core.hooksPath .githooks   # commit-message checks, once per clone
 cargo test --workspace                # rust-toolchain.toml pins the toolchain
 ```
