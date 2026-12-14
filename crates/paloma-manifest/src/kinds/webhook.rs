@@ -154,8 +154,12 @@ async fn plan_fields(
                     unknown.join(", ")
                 )));
             }
-            let callback = webhook::app_callback_url(&subs)
-                .or_else(|| spec_text(spec, "callback_url").map(str::to_owned));
+            // Only the app's own default callback: `callbackUrl` is a WABA or number override,
+            // and sending it here would make it every WABA's default.
+            let callback = webhook::app_callback_url(&subs);
+            if !added.is_empty() {
+                check_app_callback(&app_id, callback.as_deref(), verify_token)?;
+            }
             plan.changes.push(format!(
                 "fields +[{}] -[{}] on {}",
                 added.join(", "),
@@ -169,6 +173,8 @@ async fn plan_fields(
                     body["callback_url"] = c.clone().into();
                 }
                 preview.insert("subscription".into(), body);
+                // The app's own callback goes back unchanged, with the spec's token: Meta
+                // verifies that endpoint with it, so it must be the token the app expects.
                 plan.requests.push(webhook::add_app_subscriptions(
                     &app_id,
                     &desired,
@@ -195,4 +201,31 @@ fn spec_text<'a>(spec: &'a Value, key: &str) -> Option<&'a str> {
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|s| !s.is_empty())
+}
+
+/// Adding fields resends the app's own callback, so it needs one, and Graph takes
+/// `callback_url` and `verify_token` together or not at all (#194), checking the app's
+/// endpoint with the token. Refused before any write.
+fn check_app_callback(app_id: &str, callback: Option<&str>, token: Option<&str>) -> Result<()> {
+    match (callback, token) {
+        (None, _) => Err(no_app_default(app_id)),
+        (Some(_), None) => Err(no_app_token(app_id)),
+        (Some(_), Some(_)) => Ok(()),
+    }
+}
+
+fn no_app_token(app_id: &str) -> Error {
+    Error::validation(format!(
+        "adding fields resends app {app_id}'s default callback, which Graph accepts only with \
+         its verify token; add 'verifyToken' to the spec, or use `paloma webhook fields set \
+         --callback-url <URL> --verify-token-stdin --app-id {app_id}`"
+    ))
+}
+
+/// Adding fields needs the app's default callback, which this kind never sets.
+fn no_app_default(app_id: &str) -> Error {
+    Error::validation(format!(
+        "app {app_id} has no default webhook callback URL, and adding fields would need one; \
+         set it with `paloma webhook fields set --callback-url <URL> --app-id {app_id}` first"
+    ))
 }
