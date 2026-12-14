@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0](https://github.com/alphnology/paloma/compare/v0.1.1...v0.2.0) - 2026-12-14
+
+### Added
+
+- *(cli)* show the build commit in paloma version ([#13](https://github.com/alphnology/paloma/pull/13))
+- *(calling)* add calling call reject and terminate ([#12](https://github.com/alphnology/paloma/pull/12))
+- *(calling)* add --permission-mode to calling set and enable ([#8](https://github.com/alphnology/paloma/pull/8))
+- *(calling)* add --webhooks to calling sip set ([#7](https://github.com/alphnology/paloma/pull/7))
+
+### Fixed
+
+- *(manifest)* follow the number-level webhook callback ([#11](https://github.com/alphnology/paloma/pull/11))
+- *(graph)* retry read requests that time out ([#14](https://github.com/alphnology/paloma/pull/14))
+- *(webhook)* remove fields that fields set and manifests leave out ([#9](https://github.com/alphnology/paloma/pull/9))
+
+### Other
+
+- point repository links at the alphnology organization
+- point to Palomar for local testing ([#4](https://github.com/alphnology/paloma/pull/4))
+
 ## [0.1.1](https://github.com/alphnology/paloma/compare/v0.1.0...v0.1.1) - 2026-12-07
 
 ### Fixed
