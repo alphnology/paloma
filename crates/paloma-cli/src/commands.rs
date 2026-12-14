@@ -30,7 +30,7 @@ mod send;
 mod template;
 mod upload;
 pub(crate) mod util;
-mod version;
+pub(crate) mod version;
 mod webhook;
 
 #[derive(Debug, Subcommand)]

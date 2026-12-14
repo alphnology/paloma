@@ -26,6 +26,13 @@ cargo install --path crates/paloma-cli          # installs `paloma` to ~/.cargo/
 cargo build --release && cp target/release/paloma ~/.local/bin/
 ```
 
+A binary built from a git checkout names its commit, with `-dirty` when tracked files
+had changes, so a build of `main` is not mistaken for the release it follows:
+`paloma --version` prints `paloma 0.1.1 (bdcb000)` and `paloma version -o json` adds a
+`commit` key. `paloma version -q` prints only the crate version. The commit and `-dirty`
+are refreshed when you commit, check out, or stage (`git add`), not on every edit. Without
+a checkout the commit is left out; packagers can set it with `PALOMA_COMMIT` at build time.
+
 | Command | Produces |
 |---------|----------|
 | `cargo build` | Debug binary at `target/debug/paloma` (fast to compile) |

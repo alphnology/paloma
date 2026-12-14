@@ -379,7 +379,7 @@ error: text body is 5000 chars; max is 4096        # exit 5
 | `config` · `configure` | profiles and settings |
 | `link` | `wa.me` click-to-chat links, offline, no token needed |
 | `completion` | bash · zsh · fish · powershell · elvish |
-| `version` | the installed version |
+| `version` | the installed version and build commit |
 
 Template sends look up the latest category and route marketing templates through the
 Marketing Messages API. Use `send template --via cloud|marketing` for an explicit
