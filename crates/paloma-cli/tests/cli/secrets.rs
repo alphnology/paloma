@@ -2,8 +2,19 @@
 
 use crate::common::*;
 
-#[test]
-fn secret_dry_runs_are_redacted_in_every_output_format() {
+/// `webhook fields set` reads the app's current fields first, even under `--dry-run`.
+async fn mock_no_subscriptions(graph: &MockServer) {
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/333/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[]})))
+        .mount(graph)
+        .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn secret_dry_runs_are_redacted_in_every_output_format() {
+    let graph = MockServer::start().await;
+    mock_no_subscriptions(&graph).await;
     let home = TempDir::new().unwrap();
     for format in ["table", "json", "yaml", "raw"] {
         for args in [
@@ -24,7 +35,7 @@ fn secret_dry_runs_are_redacted_in_every_output_format() {
                 "https://example.test/hook",
             ],
         ] {
-            let out = paloma(None, &home)
+            let out = paloma(Some(&graph), &home)
                 .env("PALOMA_APP_SECRET", "APP_SECRET_SENTINEL")
                 .env("PALOMA_PIN", "825194")
                 .env("PALOMA_VERIFY_TOKEN", "VERIFY_SENTINEL")
@@ -85,6 +96,7 @@ async fn pin_reaches_api_while_verbose_diagnostics_are_redacted() {
 #[tokio::test(flavor = "multi_thread")]
 async fn verification_query_reaches_api_but_not_verbose_logs() {
     let graph = MockServer::start().await;
+    mock_no_subscriptions(&graph).await;
     Mock::given(method("POST"))
         .and(path(format!("/{V}/333/subscriptions")))
         .and(query_param("verify_token", "VERIFY_SENTINEL"))
@@ -321,6 +333,7 @@ fn verify_token_from_env_or_stdin_is_used_and_masked_in_a_dry_run() {
 async fn verify_token_from_env_or_stdin_reaches_the_api_exactly() {
     for use_stdin in [false, true] {
         let graph = MockServer::start().await;
+        mock_no_subscriptions(&graph).await;
         Mock::given(method("POST"))
             .and(path(format!("/{V}/{WABA}/subscribed_apps")))
             .and(body_json(json!({

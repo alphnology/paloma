@@ -110,6 +110,13 @@ paloma webhook fields set messages calls account_update
 paloma webhook fields set messages --dry-run -o json
 ```
 
+`set` reads the current subscription first. Meta's subscribe call only adds fields, so `set`
+sends it for the fields that are new (or when `--callback-url` is given) and removes the
+rest with a separate `DELETE /{app-id}/subscriptions` scoped to those fields. After a
+removal it reads the subscription back, and exits `1` if Meta still lists a removed field.
+When the set already matches and there's no `--callback-url`, it sends nothing.
+`--dry-run` shows both requests; the read still runs, so it needs the app id and secret.
+
 `paloma webhook fields list` is a static reference (the Graph API has no endpoint
 that enumerates subscribable fields); `set` accepts these known names and rejects
 unknown names locally with exit `2`. Common WhatsApp Business Account fields:

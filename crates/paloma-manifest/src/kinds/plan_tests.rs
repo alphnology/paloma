@@ -186,6 +186,61 @@ async fn webhook_checks_the_callback_before_reading_and_confirms_a_change() {
 }
 
 #[tokio::test]
+async fn webhook_fields_removed_are_a_scoped_delete_and_an_empty_list_is_refused() {
+    let subs = json!({ "data": [{ "object": "whatsapp_business_account",
+        "callback_url": "https://app.example.com",
+        "fields": [{ "name": "messages" }, { "name": "calls" }] }] });
+    let server = graph("333/subscriptions", subs).await;
+    let fewer = plan(&server, Kind::Webhook, json!({ "fields": ["messages"] }))
+        .await
+        .unwrap();
+    assert_eq!(fewer.changes, ["fields +[] -[calls] on app 333"]);
+    let [delete] = fewer.requests.as_slice() else {
+        panic!("one request: {:?}", fewer.requests)
+    };
+    let described = delete.describe("https://graph.example", "v26.0");
+    assert_eq!(described["method"], "DELETE", "{described}");
+    let url = described["url"].as_str().unwrap();
+    assert!(
+        url.contains("object=whatsapp_business_account") && url.contains("fields=calls"),
+        "{url}"
+    );
+    assert_eq!(fewer.confirm, Some(webhook::FIELDS_CONFIRM));
+
+    let both = plan(&server, Kind::Webhook, json!({ "fields": ["flows"] }))
+        .await
+        .unwrap();
+    assert_eq!(
+        both.requests.len(),
+        2,
+        "a POST for flows, a DELETE for the rest"
+    );
+
+    let none = plan(&server, Kind::Webhook, json!({ "fields": [] }))
+        .await
+        .unwrap_err();
+    assert_eq!(none.exit_code().code(), 5);
+    assert_eq!(writes(&server).await, 0, "planning never writes");
+
+    // Refused before reading anything, even with a callback to check.
+    let empty = MockServer::start().await;
+    let spec =
+        json!({ "callback_url": "https://new.example.com", "verify_token": "t", "fields": [] });
+    let err = plan(&empty, Kind::Webhook, spec).await.unwrap_err();
+    assert_eq!(err.exit_code().code(), 5);
+    assert!(empty.received_requests().await.unwrap().is_empty());
+
+    // A removal alone needs no app default callback.
+    let no_default = json!({ "data": [{ "object": "whatsapp_business_account",
+        "fields": [{ "name": "messages" }, { "name": "calls" }] }] });
+    let server = graph("333/subscriptions", no_default).await;
+    let removal = plan(&server, Kind::Webhook, json!({ "fields": ["messages"] }))
+        .await
+        .unwrap();
+    assert_eq!(removal.requests.len(), 1);
+}
+
+#[tokio::test]
 async fn a_template_is_created_when_missing_and_an_edit_confirms() {
     let missing = graph(&format!("{WABA}/message_templates"), json!({ "data": [] })).await;
     let spec =
