@@ -94,9 +94,10 @@ pub fn app_subscriptions(app_id: &str) -> Request {
     Request::get(format!("{app_id}/subscriptions")).app_auth(app_id)
 }
 
-/// Replace the app's `whatsapp_business_account` field subscription. Graph takes these as
-/// query parameters.
-pub fn set_app_subscriptions(
+/// Add these fields to the app's `whatsapp_business_account` subscription (and set the
+/// callback, if given). Meta's POST amends: fields left out stay subscribed, so removing one
+/// needs [`remove_app_subscription_fields`]. Graph takes these as query parameters.
+pub fn add_app_subscriptions(
     app_id: &str,
     fields: &[String],
     callback_url: Option<&str>,
@@ -108,6 +109,28 @@ pub fn set_app_subscriptions(
         .query("fields", fields.join(","))
         .query_opt("callback_url", callback_url)
         .query_opt("verify_token", verify_token)
+}
+
+/// Unsubscribe the app from these `whatsapp_business_account` fields. Never called with an
+/// empty list: Meta doesn't say what a DELETE without `fields` removes, and one without
+/// `object` drops every subscription the app has.
+pub fn remove_app_subscription_fields(app_id: &str, fields: &[String]) -> Request {
+    debug_assert!(!fields.is_empty(), "an unscoped DELETE removes every field");
+    Request::delete(format!("{app_id}/subscriptions"))
+        .app_auth(app_id)
+        .query("object", "whatsapp_business_account")
+        .query("fields", fields.join(","))
+}
+
+/// The fields to add and to remove to go from `current` to `wanted`, each sorted.
+pub fn fields_diff(current: &[String], wanted: &[String]) -> (Vec<String>, Vec<String>) {
+    use std::collections::BTreeSet;
+    let current: BTreeSet<&String> = current.iter().collect();
+    let wanted: BTreeSet<&String> = wanted.iter().collect();
+    (
+        wanted.difference(&current).map(|f| (*f).clone()).collect(),
+        current.difference(&wanted).map(|f| (*f).clone()).collect(),
+    )
 }
 
 /// Each `whatsapp_business_account` field and the Graph version Meta delivers it in, from a
@@ -279,6 +302,28 @@ mod tests {
             [("messages".to_owned(), Some("v26.0".to_owned()))]
         );
         assert_eq!(app_callback_url(&subs).as_deref(), Some("https://cb"));
+    }
+
+    #[test]
+    fn removing_fields_is_a_scoped_delete() {
+        let strings = |v: &[&str]| v.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>();
+        let (added, removed) = fields_diff(
+            &strings(&["messages", "calls", "flows"]),
+            &strings(&["flows", "messages", "account_update"]),
+        );
+        assert_eq!(added, ["account_update"]);
+        assert_eq!(removed, ["calls"]);
+        let req = remove_app_subscription_fields("9", &removed);
+        assert_eq!(req.method, crate::Method::Delete);
+        let query: Vec<_> = req
+            .query
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        assert_eq!(
+            query,
+            [("object", "whatsapp_business_account"), ("fields", "calls")]
+        );
     }
 
     #[test]

@@ -1,7 +1,5 @@
 //! The WABA callback override plus the app-level field subscription.
 
-use std::collections::BTreeSet;
-
 use paloma_core::{Error, Result};
 use paloma_graph::api::webhook;
 use serde_json::{Map, Value, json};
@@ -60,17 +58,23 @@ pub async fn export(cx: Cx<'_>) -> Result<Vec<Value>> {
 
 pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
     let waba = cx.scope.require_waba_id()?;
-    let text = |k: &str| {
-        spec.get(k)
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-    };
+    let text = |k: &str| spec_text(spec, k);
     let verify_token = text("verify_token");
+    // Refused before any read: an empty list would unsubscribe the app from every field.
+    if let Some(Value::Array(items)) = spec.get("fields")
+        && items
+            .iter()
+            .filter_map(Value::as_str)
+            .all(|f| f.trim().is_empty())
+    {
+        return Err(Error::validation(
+            "Webhook 'fields' is empty, which would unsubscribe the app from every field; \
+             leave 'fields' out to keep them, or use `paloma webhook unsubscribe`",
+        ));
+    }
     let mut plan = KindPlan::default();
     let mut preview = Map::new();
     let mut callback_changes = false;
-    let mut fields_change = false;
 
     if let Some(desired) = text("callback_url") {
         // The same checks as `webhook subscribe`, before any read.
@@ -95,7 +99,33 @@ pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
         }
     }
 
-    if let Some(Value::Array(items)) = spec.get("fields") {
+    let fields_change = plan_fields(cx, spec, verify_token, &mut plan, &mut preview).await?;
+
+    if !plan.requests.is_empty() {
+        plan.preview = Some(Value::Object(preview));
+        // The same guards as `webhook subscribe` and `webhook fields set`: either changes
+        // what production receives.
+        plan.confirm = Some(match (callback_changes, fields_change) {
+            (true, true) => webhook::SUBSCRIBE_AND_FIELDS_CONFIRM,
+            (true, false) => webhook::SUBSCRIBE_CONFIRM,
+            _ => webhook::FIELDS_CONFIRM,
+        });
+    }
+    Ok(plan)
+}
+
+/// The app-level fields part of a plan; whether it changes anything.
+async fn plan_fields(
+    cx: Cx<'_>,
+    spec: &Value,
+    verify_token: Option<&str>,
+    plan: &mut KindPlan,
+    preview: &mut Map<String, Value>,
+) -> Result<bool> {
+    let Some(Value::Array(items)) = spec.get("fields") else {
+        return Ok(false);
+    };
+    {
         let mut desired: Vec<String> = Vec::new();
         for f in items
             .iter()
@@ -109,11 +139,8 @@ pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
         }
         let (app, subs) = subscriptions(cx).await?;
         let app_id = app.id().to_owned();
-        let current: BTreeSet<String> = webhook::subscribed_fields(&subs).into_iter().collect();
-        let wanted: BTreeSet<String> = desired.iter().cloned().collect();
-        if wanted != current {
-            let added: Vec<_> = wanted.difference(&current).cloned().collect();
-            let removed: Vec<_> = current.difference(&wanted).cloned().collect();
+        let (added, removed) = webhook::fields_diff(&webhook::subscribed_fields(&subs), &desired);
+        if !added.is_empty() || !removed.is_empty() {
             // Only new names: a field the app already has, which `export` wrote out, may be
             // one Meta added after this list was made, and must not break a re-apply.
             let unknown: Vec<&str> = added
@@ -128,37 +155,44 @@ pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
                 )));
             }
             let callback = webhook::app_callback_url(&subs)
-                .or_else(|| text("callback_url").map(str::to_owned));
+                .or_else(|| spec_text(spec, "callback_url").map(str::to_owned));
             plan.changes.push(format!(
                 "fields +[{}] -[{}] on {}",
                 added.join(", "),
                 removed.join(", "),
                 describe(&app)
             ));
-            fields_change = true;
-            let mut body = json!({ "object": "whatsapp_business_account", "fields": desired });
-            if let Some(c) = &callback {
-                body["callback_url"] = c.clone().into();
+            // Meta's POST only adds, so a removal is its own DELETE.
+            if !added.is_empty() {
+                let mut body = json!({ "object": "whatsapp_business_account", "fields": desired });
+                if let Some(c) = &callback {
+                    body["callback_url"] = c.clone().into();
+                }
+                preview.insert("subscription".into(), body);
+                plan.requests.push(webhook::add_app_subscriptions(
+                    &app_id,
+                    &desired,
+                    callback.as_deref(),
+                    verify_token,
+                ));
             }
-            preview.insert("subscription".into(), body);
-            plan.requests.push(webhook::set_app_subscriptions(
-                &app_id,
-                &desired,
-                callback.as_deref(),
-                verify_token,
-            ));
+            if !removed.is_empty() {
+                preview.insert(
+                    "unsubscribe".into(),
+                    json!({ "object": "whatsapp_business_account", "fields": removed }),
+                );
+                plan.requests
+                    .push(webhook::remove_app_subscription_fields(&app_id, &removed));
+            }
+            return Ok(true);
         }
     }
+    Ok(false)
+}
 
-    if !plan.requests.is_empty() {
-        plan.preview = Some(Value::Object(preview));
-        // The same guards as `webhook subscribe` and `webhook fields set`: either changes
-        // what production receives.
-        plan.confirm = Some(match (callback_changes, fields_change) {
-            (true, true) => webhook::SUBSCRIBE_AND_FIELDS_CONFIRM,
-            (true, false) => webhook::SUBSCRIBE_CONFIRM,
-            _ => webhook::FIELDS_CONFIRM,
-        });
-    }
-    Ok(plan)
+fn spec_text<'a>(spec: &'a Value, key: &str) -> Option<&'a str> {
+    spec.get(key)
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
 }

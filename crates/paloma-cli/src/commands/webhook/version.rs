@@ -120,7 +120,7 @@ impl Version {
         ))? {
             return Ok(());
         }
-        let write = webhook::set_app_subscriptions(
+        let write = webhook::add_app_subscriptions(
             &app_id,
             &fields,
             callback.as_deref(),

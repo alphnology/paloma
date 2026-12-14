@@ -30,10 +30,16 @@ async fn fields_set_checks_the_verify_token_before_the_app_id_lookup() {
         .stderr(predicate::str::contains("PALOMA_VERIFY_TOKEN"));
 }
 
-#[test]
-fn fields_set_ignores_a_verify_token_in_the_env_without_a_callback() {
+#[tokio::test]
+async fn fields_set_ignores_a_verify_token_in_the_env_without_a_callback() {
+    let graph = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/333/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[]})))
+        .mount(&graph)
+        .await;
     let home = TempDir::new().unwrap();
-    let out = paloma(None, &home)
+    let out = paloma(Some(&graph), &home)
         .env("PALOMA_APP_SECRET", "s")
         .env("PALOMA_VERIFY_TOKEN", "VERIFY_SENTINEL")
         .args(["webhook", "fields", "set", "messages", "--app-id", "333"])
@@ -1082,6 +1088,177 @@ fn webhook_listen_reports_a_failed_write_and_exits_1() {
     stderr.read_to_string(&mut rest).unwrap();
     assert!(rest.contains("cannot write the event to stdout"), "{rest}");
     assert!(!rest.contains("stopped"), "{rest}");
+}
+
+#[tokio::test]
+async fn fields_set_removes_what_it_leaves_out_and_checks_meta_did() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    let subs = |fields: &[&str]| {
+        let fields: Vec<_> = fields.iter().map(|f| json!({"name":f})).collect();
+        json!({"data":[{"object":"whatsapp_business_account","callback_url":"https://example.com/wa","fields":fields}]})
+    };
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(subs(&["messages", "calls"])))
+        .up_to_n_times(1)
+        .mount(&graph)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(subs(&["messages"])))
+        .mount(&graph)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .and(query_param("object", "whatsapp_business_account"))
+        .and(query_param("fields", "calls"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true})))
+        .expect(1)
+        .mount(&graph)
+        .await;
+    let cmd = |graph: &MockServer| {
+        let mut cmd = paloma(Some(graph), &home);
+        cmd.env("PALOMA_APP_ID", "999")
+            .env("PALOMA_APP_SECRET", "s");
+        cmd
+    };
+    // Nothing added, so there's no POST: only the DELETE, then a read-back.
+    cmd(&graph)
+        .args(["webhook", "fields", "set", "messages", "--yes", "-q"])
+        .assert()
+        .success()
+        .stdout("");
+    let posts = graph
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method.as_str() == "POST")
+        .count();
+    assert_eq!(posts, 0);
+}
+
+#[tokio::test]
+async fn fields_set_dry_run_shows_the_delete_and_a_no_op_sends_nothing() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[
+            {"object":"whatsapp_business_account","fields":[{"name":"messages"},{"name":"calls"}]}]})))
+        .mount(&graph)
+        .await;
+    let cmd = || {
+        let mut cmd = paloma(Some(&graph), &home);
+        cmd.env("PALOMA_APP_ID", "999")
+            .env("PALOMA_APP_SECRET", "s");
+        cmd
+    };
+    let out = cmd()
+        .args([
+            "webhook",
+            "fields",
+            "set",
+            "messages",
+            "flows",
+            "--dry-run",
+            "-o",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let shown = stdout_json(&out);
+    let methods: Vec<_> = shown
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["method"].clone())
+        .collect();
+    assert_eq!(methods, [json!("POST"), json!("DELETE")]);
+    assert!(shown[1]["url"].as_str().unwrap().contains("fields=calls"));
+    cmd()
+        .args(["webhook", "fields", "set", "calls", "messages", "--yes"])
+        .assert()
+        .success()
+        .stdout("")
+        .stderr(predicate::str::contains("already subscribed"));
+    let writes = graph
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method.as_str() != "GET")
+        .count();
+    assert_eq!(writes, 0);
+}
+
+#[tokio::test]
+async fn fields_set_fails_when_meta_keeps_a_removed_field() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[
+            {"object":"whatsapp_business_account","fields":[{"name":"messages"},{"name":"calls"}]}]})))
+        .mount(&graph)
+        .await;
+    Mock::given(method("DELETE"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true})))
+        .mount(&graph)
+        .await;
+    paloma(Some(&graph), &home)
+        .env("PALOMA_APP_ID", "999")
+        .env("PALOMA_APP_SECRET", "s")
+        .args(["webhook", "fields", "set", "messages", "--yes"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(predicate::str::contains("still subscribed to: calls"));
+}
+
+#[tokio::test]
+async fn fields_set_adds_before_it_removes() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[
+            {"object":"whatsapp_business_account","fields":[{"name":"calls"}]}]})))
+        .up_to_n_times(1)
+        .mount(&graph)
+        .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/{V}/999/subscriptions")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"data":[
+            {"object":"whatsapp_business_account","fields":[{"name":"messages"}]}]})))
+        .mount(&graph)
+        .await;
+    for verb in ["POST", "DELETE"] {
+        Mock::given(method(verb))
+            .and(path(format!("/{V}/999/subscriptions")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({"success":true})))
+            .expect(1)
+            .mount(&graph)
+            .await;
+    }
+    paloma(Some(&graph), &home)
+        .env("PALOMA_APP_ID", "999")
+        .env("PALOMA_APP_SECRET", "s")
+        .args(["webhook", "fields", "set", "messages", "--yes"])
+        .assert()
+        .success();
+    let writes: Vec<String> = graph
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .filter(|r| r.method.as_str() != "GET")
+        .map(|r| r.method.to_string())
+        .collect();
+    assert_eq!(writes, ["POST", "DELETE"]);
 }
 
 fn subscriptions_at(version: &str) -> Value {

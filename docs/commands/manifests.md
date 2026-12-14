@@ -193,6 +193,9 @@ compared whole, since Meta replaces them wholesale). Read-only, Meta-managed fie
   [`webhook fields list`](webhook.md#paloma-webhook-fields), or `diff` and `apply`
   exit `5`. Already-subscribed fields remain valid even if the local available list
   does not recognize them, so exporting and reapplying does not drop newer fields.
+  A field left out of `fields` is removed with a scoped `DELETE /{app-id}/subscriptions`,
+  because Meta's subscribe call only adds. An empty `fields: []` is refused (exit `5`):
+  leave `fields` out to keep the subscription as it is.
   Phone-number callback overrides are outside this WABA-scoped kind; manage them with
   `paloma webhook subscribe --number`. There is no deletion semantics; remove a webhook
   with `paloma webhook unsubscribe`.
