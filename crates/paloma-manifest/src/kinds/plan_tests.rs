@@ -39,11 +39,21 @@ async fn graph(get: &str, body: Value) -> MockServer {
 }
 
 async fn plan(server: &MockServer, kind: Kind, spec: Value) -> Result<KindPlan> {
+    plan_in(server, kind, spec, Some(PHONE)).await
+}
+
+/// [`plan`], with or without a phone number in scope.
+async fn plan_in(
+    server: &MockServer,
+    kind: Kind,
+    spec: Value,
+    phone: Option<&str>,
+) -> Result<KindPlan> {
     let client = Client::new(
         ClientConfig::new(server.uri(), "v26.0"),
         std::sync::Arc::new(Token),
     )?;
-    let scope = Scope::new(Some(WABA), Some(PHONE), Some("333"));
+    let scope = Scope::new(Some(WABA), phone, Some("333"));
     kind.plan(
         Cx {
             client: &client,
@@ -180,9 +190,108 @@ async fn webhook_checks_the_callback_before_reading_and_confirms_a_change() {
     let subscribed = json!({ "data": [{ "override_callback_uri": "https://old.example.com" }] });
     let server = graph(&format!("{WABA}/subscribed_apps"), subscribed).await;
     let change = json!({ "callback_url": "https://new.example.com", "verify_token": "t" });
-    let moved = plan(&server, Kind::Webhook, change).await.unwrap();
+    let moved = plan_in(&server, Kind::Webhook, change, None).await.unwrap();
     assert_eq!(moved.requests.len(), 1);
+    assert_eq!(
+        moved.changes,
+        ["waba 222 callback_url https://old.example.com (waba) -> https://new.example.com"]
+    );
+    let url = moved.requests[0].describe("https://g", "v26.0")["url"].clone();
+    assert!(url.as_str().unwrap().ends_with("/subscribed_apps"), "{url}");
     assert_eq!(moved.confirm, Some(webhook::SUBSCRIBE_CONFIRM));
+}
+
+/// A WABA override plus a phone whose `webhook_configuration` is `config`.
+async fn webhook_graph(config: Value) -> MockServer {
+    let server = graph(
+        &format!("{WABA}/subscribed_apps"),
+        json!({ "data": [{ "override_callback_uri": "https://waba.example.com" }] }),
+    )
+    .await;
+    Mock::given(method("GET"))
+        .and(path(format!("/v26.0/{PHONE}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(config))
+        .mount(&server)
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn webhook_callback_follows_the_number_override_when_a_number_is_in_scope() {
+    let config = json!({ "webhook_configuration": {
+        "phone_number": "https://number.example.com",
+        "whatsapp_business_account": "https://waba.example.com",
+        "application": "https://app.example.com" } });
+    let server = webhook_graph(config).await;
+
+    // The 2026-12-13 case: the number's own override matches, so nothing changes.
+    let same = json!({ "callback_url": "https://number.example.com", "verify_token": "t" });
+    let in_sync = plan(&server, Kind::Webhook, same).await.unwrap();
+    assert!(in_sync.in_sync(), "{:?}", in_sync.changes);
+
+    // A different URL rewrites the number's override, which Meta delivers to first.
+    let other = json!({ "callback_url": "https://new.example.com", "verify_token": "t" });
+    let moved = plan(&server, Kind::Webhook, other).await.unwrap();
+    assert_eq!(
+        moved.changes,
+        ["number 111 callback_url https://number.example.com (number) -> https://new.example.com"]
+    );
+    let [write] = moved.requests.as_slice() else {
+        panic!("one request: {:?}", moved.requests)
+    };
+    let described = write.describe("https://g", "v26.0");
+    assert!(
+        described["url"]
+            .as_str()
+            .unwrap()
+            .ends_with(&format!("/{PHONE}")),
+        "{described}"
+    );
+    assert_eq!(
+        write.json_body().unwrap()["webhook_configuration"]["override_callback_uri"],
+        "https://new.example.com"
+    );
+    assert_eq!(moved.confirm, Some(webhook::NUMBER_CALLBACK_CONFIRM));
+    assert_eq!(writes(&server).await, 0, "planning never writes");
+}
+
+#[tokio::test]
+async fn webhook_number_callback_needs_an_app_subscribed_to_the_waba() {
+    let server = graph(&format!("{WABA}/subscribed_apps"), json!({ "data": [] })).await;
+    Mock::given(method("GET"))
+        .and(path(format!("/v26.0/{PHONE}")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "webhook_configuration": { "application": "https://app.example.com" } }),
+        ))
+        .mount(&server)
+        .await;
+    let spec = json!({ "callback_url": "https://new.example.com", "verify_token": "t" });
+    let err = plan(&server, Kind::Webhook, spec).await.unwrap_err();
+    assert_eq!(err.exit_code().code(), 5);
+    assert!(err.to_string().contains("webhook subscribe"), "{err}");
+}
+
+#[tokio::test]
+async fn webhook_export_reports_the_callback_meta_delivers_to() {
+    let server = webhook_graph(json!({ "webhook_configuration": {
+        "phone_number": "https://number.example.com",
+        "application": "https://app.example.com" } }))
+    .await;
+    let client = Client::new(
+        ClientConfig::new(server.uri(), "v26.0"),
+        std::sync::Arc::new(Token),
+    )
+    .unwrap();
+    // No app id, so fields are left out and only the callback is read.
+    let scope = Scope::new(Some(WABA), Some(PHONE), None);
+    let exported = Kind::Webhook
+        .export(Cx {
+            client: &client,
+            scope: &scope,
+        })
+        .await
+        .unwrap();
+    assert_eq!(exported[0]["callback_url"], "https://number.example.com");
 }
 
 #[tokio::test]

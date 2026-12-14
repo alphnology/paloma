@@ -57,28 +57,41 @@ pub async fn find_app(
     })
 }
 
-/// The WABA-scoped manifest callback: WABA override, then app-level configuration.
-/// Number overrides must stay out of WABA exports and reconciliation.
-pub async fn current_callback_url(
+/// The callback Meta delivers to, with its level, and whether any app is subscribed to the
+/// WABA (Meta needs one before a number can have its own callback).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CurrentCallback {
+    pub callback: Option<(webhook::CallbackLevel, String)>,
+    pub app_subscribed: bool,
+}
+
+/// With a phone number that's the number's override, then the WABA's, then the app's, as
+/// Meta resolves it; without one, only the WABA override can be read.
+pub async fn current_callback(
     client: &Client,
     waba_id: &str,
     phone_number_id: Option<&str>,
-) -> Result<Option<String>> {
+) -> Result<CurrentCallback> {
     let subscribed = client
         .execute(&webhook::subscribed_apps(waba_id))
         .await?
         .json()?;
-    if let Some(url) = webhook::override_callback(&subscribed) {
-        return Ok(Some(url));
-    }
-    if let Some(phone) = phone_number_id {
-        let cfg = client
-            .execute(&webhook::configuration(phone))
-            .await?
-            .json()?;
-        return Ok(webhook::application_callback(&cfg));
-    }
-    Ok(None)
+    let app_subscribed = subscribed["data"].as_array().is_some_and(|d| !d.is_empty());
+    let waba_override = webhook::override_callback(&subscribed);
+    let callback = match phone_number_id {
+        None => waba_override.map(|url| (webhook::CallbackLevel::Waba, url)),
+        Some(phone) => {
+            let cfg = client
+                .execute(&webhook::configuration(phone))
+                .await?
+                .json()?;
+            webhook::effective_callback_level(&cfg, waba_override.as_deref())
+        }
+    };
+    Ok(CurrentCallback {
+        callback,
+        app_subscribed,
+    })
 }
 
 /// The first lookup page holding `name` exactly (and `language`, if given), following the

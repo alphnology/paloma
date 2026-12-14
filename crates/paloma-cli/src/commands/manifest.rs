@@ -66,6 +66,10 @@ impl Export {
             let ctx = app.ctx()?;
             let phone = if kind.phone_scoped() {
                 Some(ctx.require_phone_number_id()?.to_owned())
+            } else if matches!(kind, Kind::Webhook) {
+                // The callback read depends on the number, so the file names it: applying it
+                // elsewhere then targets the same number, never a WABA-wide override.
+                ctx.phone_number_id().map(str::to_owned)
             } else {
                 None
             };
