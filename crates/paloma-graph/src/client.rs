@@ -131,16 +131,13 @@ impl Client {
 
     /// Send the request; non-2xx responses become the mapped [`Error`].
     pub async fn execute(&self, req: &Request) -> Result<Response> {
-        let resp = self.send(req).await?;
-        let status = resp.status().as_u16();
+        let Sent::Read { status, text } = self.send(req, Mode::Buffer).await? else {
+            unreachable!("a buffered send returns the body it read");
+        };
+        trace!(status, body = %diagnostic_body(&text), "response");
         if !(200..300).contains(&status) {
-            // The status alone decides the exit code, so an unreadable body can't lose it.
-            let text = resp.text().await.unwrap_or_default();
-            trace!(status, body = %diagnostic_body(&text), "response");
             return Err(map_error(status, &text));
         }
-        let text = resp.text().await.map_err(transport)?;
-        trace!(status, body = %diagnostic_body(&text), "response");
         Ok(Response { status, text })
     }
 
@@ -155,7 +152,9 @@ impl Client {
     }
 
     async fn download_to(&self, req: &Request, dest: &Path, create_new: bool) -> Result<u64> {
-        let resp = self.send(req).await?;
+        let Sent::Stream(resp) = self.send(req, Mode::Stream).await? else {
+            unreachable!("a streamed send returns the response unread");
+        };
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             let text = resp.text().await.unwrap_or_default();
@@ -197,33 +196,26 @@ impl Client {
 
     /// Send the request, repeating it when [`retry::delay`] says that's safe. The last
     /// response is returned as it is, so callers map a final failure as usual.
-    async fn send(&self, req: &Request) -> Result<reqwest::Response> {
+    ///
+    /// `--timeout` covers the whole try, body included, so a buffered read repeats a
+    /// timeout before the headers or while reading the body; a write never does, since it
+    /// may have been applied. A streamed download doesn't repeat one either: a large file
+    /// can outlast the timeout, and each try would only wait as long again.
+    async fn send(&self, req: &Request, mode: Mode) -> Result<Sent> {
         let mut attempt = 1;
         loop {
-            let result = self.builder(req).await?.send().await;
-            let (failure, reason) = match &result {
-                Ok(resp) => {
-                    let status = resp.status().as_u16();
-                    let retry_after = resp
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|value| value.to_str().ok())
-                        .and_then(retry::parse_retry_after);
-                    let failure = Failure::Status {
-                        status,
-                        retry_after,
-                    };
-                    (failure, format!("HTTP {status}"))
-                }
-                // Connecting is the one transport failure known to come before the request
-                // was written. Anything later, a --timeout included, isn't repeated.
-                Err(e) if e.is_connect() => (Failure::Unreachable, "cannot connect".to_owned()),
-                Err(_) => return result.map_err(transport),
+            let (failure, reason, error) = match self.try_once(req, mode).await? {
+                Try::Done(sent) => return Ok(sent),
+                Try::Retryable(failure, reason, error) => (failure, reason, error),
             };
-            let Some(wait) = retry::delay(req.method, attempt, failure, retry::BASE_BACKOFF) else {
-                return result.map_err(transport);
+            let wait = match (
+                retry::delay(req.method, attempt, failure, retry::BASE_BACKOFF),
+                error,
+            ) {
+                (Some(wait), _) => wait,
+                (None, Answer::Error(e)) => return Err(transport(e)),
+                (None, Answer::Response(resp)) => return Ok(finish(resp, mode).await),
             };
-            drop(result);
             attempt += 1;
             let message = format!(
                 "{reason}: retrying in {}s (attempt {attempt} of {})",
@@ -235,6 +227,60 @@ impl Client {
                 (notice.0)(&message);
             }
             tokio::time::sleep(wait).await;
+        }
+    }
+
+    /// One try, with the failures the retry policy can judge kept apart from the rest.
+    async fn try_once(&self, req: &Request, mode: Mode) -> Result<Try> {
+        let resp = match self.builder(req).await?.send().await {
+            Ok(resp) => resp,
+            // Connecting is the one transport failure known to come before the request
+            // was written; a timeout is repeated only for buffered reads (see `send`).
+            Err(e) if e.is_connect() => {
+                return Ok(Try::Retryable(
+                    Failure::Unreachable,
+                    "cannot connect".into(),
+                    Answer::Error(e),
+                ));
+            }
+            Err(e) if e.is_timeout() && mode == Mode::Buffer => {
+                return Ok(Try::Retryable(
+                    Failure::TimedOut,
+                    "timed out".into(),
+                    Answer::Error(e),
+                ));
+            }
+            Err(e) => return Err(transport(e)),
+        };
+        let status = resp.status().as_u16();
+        let retry_after = resp
+            .headers()
+            .get(reqwest::header::RETRY_AFTER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(retry::parse_retry_after);
+        let failure = Failure::Status {
+            status,
+            retry_after,
+        };
+        // Only these statuses can be retried; `retry::delay` decides for this method.
+        if status == 429 || retry::is_server_error(status) {
+            return Ok(Try::Retryable(
+                failure,
+                format!("HTTP {status}"),
+                Answer::Response(resp),
+            ));
+        }
+        if mode == Mode::Stream || !(200..300).contains(&status) {
+            return Ok(Try::Done(finish(resp, mode).await));
+        }
+        match resp.text().await {
+            Ok(text) => Ok(Try::Done(Sent::Read { status, text })),
+            Err(e) if e.is_timeout() => Ok(Try::Retryable(
+                Failure::TimedOut,
+                "timed out reading the response".into(),
+                Answer::Error(e),
+            )),
+            Err(e) => Err(transport(e)),
         }
     }
 
@@ -292,6 +338,47 @@ impl Client {
             }
         };
         Ok(builder)
+    }
+}
+
+/// Whether a call reads the whole body (an API call) or hands the response on unread (a
+/// download).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Buffer,
+    Stream,
+}
+
+/// What a finished send returns: the body read, or the response for a download to stream.
+enum Sent {
+    Read { status: u16, text: String },
+    Stream(reqwest::Response),
+}
+
+/// What the last failed try left, returned as it is once the retries run out.
+enum Answer {
+    Response(reqwest::Response),
+    Error(reqwest::Error),
+}
+
+enum Try {
+    Done(Sent),
+    Retryable(Failure, String, Answer),
+}
+
+/// The final answer, once no retry is left.
+async fn finish(resp: reqwest::Response, mode: Mode) -> Sent {
+    match mode {
+        Mode::Stream => Sent::Stream(resp),
+        // The status alone decides the exit code, so an unreadable error body can't lose
+        // it.
+        Mode::Buffer => {
+            let status = resp.status().as_u16();
+            Sent::Read {
+                status,
+                text: resp.text().await.unwrap_or_default(),
+            }
+        }
     }
 }
 

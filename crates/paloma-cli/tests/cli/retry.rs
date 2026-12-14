@@ -277,29 +277,140 @@ async fn delete_follows_the_write_rules() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_timeout_is_never_retried_for_reads_or_writes() {
-    for (verb, args) in [
-        ("GET", vec!["number", "get"]),
-        ("POST", vec!["send", "text", "15551234567", "hi"]),
-    ] {
-        let graph = MockServer::start().await;
-        Mock::given(method(verb))
-            .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
-            .expect(1)
-            .mount(&graph)
-            .await;
-        let home = TempDir::new().unwrap();
-        paloma(Some(&graph), &home)
-            .args(args)
-            .args(["--timeout", "200ms"])
-            .assert()
-            .code(1)
-            .stdout(predicate::str::is_empty())
-            .stderr(
-                predicate::str::contains("timed out")
-                    .and(predicate::str::contains("retrying").not()),
-            );
-    }
+async fn a_read_that_times_out_once_is_retried() {
+    let graph = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
+        .up_to_n_times(1)
+        .expect(1)
+        .mount(&graph)
+        .await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"id":"1"})))
+        .expect(1)
+        .mount(&graph)
+        .await;
+    let home = TempDir::new().unwrap();
+    paloma(Some(&graph), &home)
+        .args(["number", "get", "-q", "--timeout", "300ms"])
+        .assert()
+        .success()
+        .stdout("1\n")
+        .stderr(predicate::str::contains(
+            "timed out: retrying in 1s (attempt 2 of 3)",
+        ));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_read_that_keeps_timing_out_stops_after_three_tries() {
+    let graph = MockServer::start().await;
+    Mock::given(method("GET"))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
+        .expect(3)
+        .mount(&graph)
+        .await;
+    let home = TempDir::new().unwrap();
+    paloma(Some(&graph), &home)
+        .args(["number", "get", "--timeout", "200ms"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(
+            predicate::str::contains("attempt 3 of 3").and(predicate::str::contains(
+                "request timed out (raise it with --timeout)",
+            )),
+        );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_write_that_times_out_is_never_retried() {
+    let graph = MockServer::start().await;
+    Mock::given(method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_delay(std::time::Duration::from_secs(5)))
+        .expect(1)
+        .mount(&graph)
+        .await;
+    let home = TempDir::new().unwrap();
+    paloma(Some(&graph), &home)
+        .args(["send", "text", "15551234567", "hi", "--timeout", "200ms"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(
+            predicate::str::contains("timed out").and(predicate::str::contains("retrying").not()),
+        );
+}
+
+/// A server that sends the headers of each response in `bodies`, one per connection, and
+/// stalls past any short timeout before finishing the ones given as `None`. Returns its
+/// address and the number of connections it took.
+fn stalling_server(
+    bodies: Vec<Option<&'static str>>,
+) -> (std::net::SocketAddr, std::thread::JoinHandle<usize>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let mut served = 0;
+        for body in bodies {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            served += 1;
+            let mut request = [0u8; 8192];
+            let _ = stream.read(&mut request);
+            match body {
+                Some(body) => {
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(body.as_bytes());
+                }
+                None => {
+                    let _ = stream.write_all(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\n{",
+                    );
+                    std::thread::sleep(std::time::Duration::from_millis(800));
+                }
+            }
+        }
+        served
+    });
+    (address, server)
+}
+
+#[test]
+fn a_read_whose_body_stalls_is_retried() {
+    let (address, server) = stalling_server(vec![None, Some(r#"{"id":"1"}"#)]);
+    let home = TempDir::new().unwrap();
+    paloma(None, &home)
+        .env("PALOMA_GRAPH_URL", format!("http://{address}"))
+        .args(["number", "get", "-q", "--timeout", "300ms"])
+        .assert()
+        .success()
+        .stdout("1\n")
+        .stderr(predicate::str::contains(
+            "timed out reading the response: retrying in 1s (attempt 2 of 3)",
+        ));
+    assert_eq!(server.join().unwrap(), 2);
+}
+
+#[test]
+fn a_write_whose_body_stalls_is_never_retried() {
+    let (address, server) = stalling_server(vec![None]);
+    let home = TempDir::new().unwrap();
+    paloma(None, &home)
+        .env("PALOMA_GRAPH_URL", format!("http://{address}"))
+        .args(["send", "text", "15551234567", "hi", "--timeout", "300ms"])
+        .assert()
+        .code(1)
+        .stdout("")
+        .stderr(
+            predicate::str::contains("timed out").and(predicate::str::contains("retrying").not()),
+        );
+    assert_eq!(server.join().unwrap(), 1);
 }
 
 /// Mounts the media lookup, pointing at `/cdn/file` on the same server.

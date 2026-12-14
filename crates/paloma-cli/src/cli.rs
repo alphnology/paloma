@@ -123,7 +123,7 @@ pub struct GlobalArgs {
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
 
-    /// Request timeout, e.g. 30s or 2m.
+    /// Timeout for each try of a request, e.g. 30s or 2m.
     #[arg(long, global = true, default_value = "60s", value_parser = crate::commands::util::parse_duration)]
     pub timeout: std::time::Duration,
 
