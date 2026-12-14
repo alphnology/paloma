@@ -598,3 +598,101 @@ async fn calling_voicemail_set_and_disable() {
         .assert()
         .success();
 }
+
+async fn mount_call_action(graph: &MockServer, body: Value) {
+    Mock::given(method("POST"))
+        .and(path(format!("/{V}/{PHONE}/calls")))
+        .and(body_json(body))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"messaging_product":"whatsapp","success":true})),
+        )
+        .expect(1)
+        .mount(graph)
+        .await;
+}
+
+#[tokio::test]
+async fn calling_call_reject_and_terminate_post_the_action() {
+    for action in ["reject", "terminate"] {
+        let graph = MockServer::start().await;
+        let home = TempDir::new().unwrap();
+        mount_call_action(
+            &graph,
+            json!({"messaging_product":"whatsapp","call_id":"wacid.X","action":action}),
+        )
+        .await;
+        paloma(Some(&graph), &home)
+            .args(["calling", "call", action, "wacid.X", "--yes"])
+            .assert()
+            .success();
+    }
+}
+
+#[tokio::test]
+async fn calling_call_carries_the_messaging_account() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    mount_call_action(
+        &graph,
+        json!({"messaging_product":"whatsapp","call_id":"wacid.X","action":"terminate",
+            "messaging_account_id":"777"}),
+    )
+    .await;
+    paloma(Some(&graph), &home)
+        .args(["calling", "call", "terminate", "wacid.X", "--yes"])
+        .args(["--messaging-account-id", "777"])
+        .assert()
+        .success();
+}
+
+#[tokio::test]
+async fn calling_call_quiet_prints_the_call_id() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    mount_call_action(
+        &graph,
+        json!({"messaging_product":"whatsapp","call_id":"wacid.X","action":"reject"}),
+    )
+    .await;
+    paloma(Some(&graph), &home)
+        .args(["calling", "call", "reject", "wacid.X", "--yes", "-q"])
+        .assert()
+        .success()
+        .stdout("wacid.X\n");
+}
+
+#[tokio::test]
+async fn calling_call_confirms_and_validates_before_sending() {
+    let graph = MockServer::start().await;
+    let home = TempDir::new().unwrap();
+    // No TTY and no --yes: refused, nothing on stdout.
+    paloma(Some(&graph), &home)
+        .args(["calling", "call", "terminate", "wacid.X"])
+        .assert()
+        .code(5)
+        .stdout("")
+        .stderr(predicate::str::contains("--yes"));
+    // Not a call id: exit 5 before any request.
+    paloma(Some(&graph), &home)
+        .args(["calling", "call", "reject", "not-a-call", "--yes"])
+        .assert()
+        .code(5)
+        .stdout("")
+        .stderr(predicate::str::contains("wacid."));
+    // --dry-run prints the request and sends nothing.
+    paloma(Some(&graph), &home)
+        .args([
+            "calling",
+            "call",
+            "reject",
+            "wacid.X",
+            "--dry-run",
+            "-o",
+            "json",
+        ])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains(r#""action": "reject""#));
+    assert!(graph.received_requests().await.unwrap().is_empty());
+}

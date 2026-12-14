@@ -1,5 +1,6 @@
 //! Calling settings (`/{phone-number-id}/settings`). Every write is a partial update of
-//! the `calling` object, except `call_hours`, which Meta replaces whole.
+//! the `calling` object, except `call_hours`, which Meta replaces whole. Call actions
+//! (`/{phone-number-id}/calls`) are here too, but only the ones that carry no SDP.
 
 use serde_json::{Map, Value, json};
 
@@ -143,6 +144,35 @@ wire_enum!(
     /// When voicemail answers.
     VoicemailTrigger { Reject => "REJECT", Timeout => "TIMEOUT" }
 );
+wire_enum!(
+    /// A call action that needs no SDP from a media stack.
+    CallAction { Reject => "reject", Terminate => "terminate" }
+);
+
+/// What rejecting a call confirms.
+pub const REJECT_CONFIRM: &str = "reject the call, so the caller is refused";
+/// What terminating a call confirms.
+pub const TERMINATE_CONFIRM: &str = "end the call, so the caller is cut off";
+
+/// Reject or end a call on a number that uses Graph call signalling (SIP off).
+/// `messaging_account_id` goes on every request for the call when the token reaches more
+/// than one Messaging account on the number.
+pub fn call_action(
+    phone_number_id: &str,
+    call_id: &str,
+    action: CallAction,
+    messaging_account_id: Option<&str>,
+) -> Request {
+    let mut body = json!({
+        "messaging_product": MESSAGING_PRODUCT,
+        "call_id": call_id,
+        "action": action.as_str(),
+    });
+    if let Some(account) = messaging_account_id {
+        body["messaging_account_id"] = account.into();
+    }
+    Request::post(format!("{phone_number_id}/calls")).json(body)
+}
 
 /// Top-level calling settings; `None` leaves a setting as it is. Calling's own `status`
 /// isn't here: [`set_status`] owns it, behind `calling enable` and `calling disable`.
@@ -398,6 +428,22 @@ mod tests {
         assert_eq!(
             calling(&set_settings("1", &opt_in)),
             json!({ "call_permission_mode": "ALLOW_UNLESS_PERMISSION_REVOKED" })
+        );
+    }
+
+    #[test]
+    fn call_actions_post_to_calls() {
+        let req = call_action("1", "wacid.X", CallAction::Reject, None);
+        assert_eq!(req.url("https://g", "v1"), "https://g/v1/1/calls");
+        assert_eq!(
+            req.json_body().expect("a JSON body"),
+            &json!({"messaging_product":"whatsapp","call_id":"wacid.X","action":"reject"})
+        );
+        let req = call_action("1", "wacid.X", CallAction::Terminate, Some("777"));
+        assert_eq!(
+            req.json_body().expect("a JSON body"),
+            &json!({"messaging_product":"whatsapp","call_id":"wacid.X","action":"terminate",
+                "messaging_account_id":"777"})
         );
     }
 

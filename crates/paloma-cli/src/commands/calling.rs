@@ -12,7 +12,7 @@ use paloma_core::{Error, Result, validate};
 use paloma_graph::api::calling;
 
 use super::util::{read_json, toggle};
-use crate::app::{App, no_id};
+use crate::app::{App, fixed_id, no_id};
 
 #[derive(Debug, Subcommand)]
 pub enum CallingCommand {
@@ -51,6 +51,50 @@ pub enum CallingCommand {
     },
     /// Report call counts, costs and durations.
     Analytics(insights::Analytics),
+    /// Reject or end a live call.
+    #[command(subcommand)]
+    Call(Call),
+}
+
+/// Meta's call actions that need no SDP, so a one-shot CLI can send them. They keep Meta's
+/// names (`reject`, `terminate`) because a call isn't a resource you create or delete.
+#[derive(Debug, Subcommand)]
+pub enum Call {
+    /// Reject an incoming call that hasn't been accepted.
+    Reject {
+        /// Call id (`wacid.…`) from the `calls` webhook.
+        call_id: String,
+    },
+    /// End an active call.
+    Terminate {
+        /// Call id (`wacid.…`) from the `calls` webhook.
+        call_id: String,
+    },
+}
+
+impl Call {
+    async fn run(self, app: &App) -> Result<()> {
+        let (call_id, action, what) = match self {
+            Self::Reject { call_id } => (
+                call_id,
+                calling::CallAction::Reject,
+                calling::REJECT_CONFIRM,
+            ),
+            Self::Terminate { call_id } => (
+                call_id,
+                calling::CallAction::Terminate,
+                calling::TERMINATE_CONFIRM,
+            ),
+        };
+        let call_id = call_id.trim();
+        validate::call_id(call_id)?;
+        if !app.confirm_or_abort(what)? {
+            return Ok(());
+        }
+        let ctx = app.ctx()?;
+        let req = calling::call_action(app.phone()?, call_id, action, ctx.messaging_account_id());
+        app.send_and_emit(&req, fixed_id(call_id)).await
+    }
 }
 
 /// A CLI enum with the same variants as its `paloma_graph::api::calling` counterpart, which
@@ -210,6 +254,7 @@ impl CallingCommand {
             Self::Hours(command) => return command.run(app).await,
             Self::Permission { user } => return insights::permission(app, &user).await,
             Self::Analytics(args) => return args.run(app).await,
+            Self::Call(command) => return command.run(app).await,
             Self::Get { sip_credentials } => {
                 let phone = app.phone()?;
                 return app
@@ -229,9 +274,11 @@ impl CallingCommand {
             _ => None,
         };
         let req = match command {
-            Self::Hours(_) | Self::Permission { .. } | Self::Analytics(_) | Self::Get { .. } => {
-                unreachable!("handled above")
-            }
+            Self::Hours(_)
+            | Self::Permission { .. }
+            | Self::Analytics(_)
+            | Self::Call(_)
+            | Self::Get { .. } => unreachable!("handled above"),
             Self::Enable { permission_mode } => {
                 calling::set_status(&phone(app)?, true, permission_mode.map(Into::into))
             }
