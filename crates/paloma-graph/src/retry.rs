@@ -25,6 +25,8 @@ pub const BASE_BACKOFF: Duration = Duration::from_secs(1);
 pub(crate) enum Failure {
     /// The connection was never established.
     Unreachable,
+    /// The request was sent, but no full answer came within `--timeout`.
+    TimedOut,
     /// The server answered with this status.
     Status {
         status: u16,
@@ -50,7 +52,9 @@ pub(crate) fn delay(
     let is_read = matches!(method, Method::Get);
     let backoff = base_backoff.saturating_mul(2u32.saturating_pow(attempt - 1));
     let wait = match failure {
-        Failure::Unreachable => is_read.then_some(backoff),
+        // A read that timed out changed nothing, so it's safe to repeat; a write may have
+        // been applied.
+        Failure::Unreachable | Failure::TimedOut => is_read.then_some(backoff),
         Failure::Status {
             status: 429,
             retry_after: Some(wait),
@@ -97,6 +101,7 @@ mod tests {
     fn reads_retry_on_transient_failures_with_doubling_backoff() {
         for failure in [
             Failure::Unreachable,
+            Failure::TimedOut,
             status(429, None),
             status(500, None),
             status(502, None),
@@ -134,6 +139,7 @@ mod tests {
             assert_eq!(delay(method, 1, status(429, Some(5)), BASE), Some(secs(5)));
             for failure in [
                 Failure::Unreachable,
+                Failure::TimedOut,
                 status(429, None),
                 status(500, None),
                 status(500, Some(5)),
@@ -157,6 +163,10 @@ mod tests {
     fn attempts_and_waits_are_bounded() {
         assert_eq!(
             delay(Method::Get, MAX_ATTEMPTS, status(429, None), BASE),
+            None
+        );
+        assert_eq!(
+            delay(Method::Get, MAX_ATTEMPTS, Failure::TimedOut, BASE),
             None
         );
         assert_eq!(

@@ -18,7 +18,7 @@ equivalent).
 | `--dry-run` | | Print the request with sensitive fields redacted, without sending |
 | `--quiet` | `-q` | Only essential output (IDs, errors) — script-friendly |
 | `--verbose` | `-v` | Log each request to stderr; `-vv` adds redacted request/response bodies (`PALOMA_LOG` takes a full tracing filter) |
-| `--timeout <dur>` | | Request timeout, e.g. `30s`, `2m` (default `60s`) |
+| `--timeout <dur>` | | Timeout for each try of a request, body included, e.g. `30s`, `2m` (default `60s`) |
 | `--no-color` | | Disable ANSI colors (`NO_COLOR` is honored too) |
 | `--config <path>` | | Config file path (default: `~/.config/paloma/config.toml`) |
 | `--token <value>` | | Access token (hidden; prefer `PALOMA_TOKEN`/keyring) |
@@ -135,8 +135,12 @@ request changes anything:
 | HTTP 429 without one | Retry | **Fail** |
 | HTTP 500, 502, 503, 504 | Retry | **Fail** |
 | Can't connect, including a connection attempt that times out | Retry | **Fail** |
-| Timeout (`--timeout`) | **Fail** | **Fail** |
+| Timeout (`--timeout`), before the answer or while reading it | Retry | **Fail** |
 | Connection lost after connecting | **Fail** | **Fail** |
+
+`--timeout` applies to each try, so a read that keeps timing out takes up to three times
+as long before it fails. Media downloads (`media download`) don't repeat a timeout: a large
+file can take longer than the timeout, and each try would only wait as long again.
 
 Without a server hint, reads wait 1 second and then 2. `Retry-After` must be a number of
 seconds; any other form counts as no hint. If the server asks for more than 30 seconds,
