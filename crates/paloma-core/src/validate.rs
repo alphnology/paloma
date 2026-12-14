@@ -118,6 +118,14 @@ mod tests {
     }
 
     #[test]
+    fn call_ids_start_with_wacid() {
+        assert!(call_id("wacid.ABGGFjFVU2AfAgo6V-Hc5eCgK5Gh").is_ok());
+        for id in ["", "  ", "not-a-call", "wamid.X", "WACID.X"] {
+            assert!(call_id(id).is_err(), "{id}");
+        }
+    }
+
+    #[test]
     fn graph_versions_look_like_v26_0() {
         assert!(graph_version("v26.0").is_ok());
         for version in ["26.0", "v26", "v26.", "v.0", "vX.0", "v26.0/x", ""] {

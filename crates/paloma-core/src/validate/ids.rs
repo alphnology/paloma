@@ -107,6 +107,18 @@ pub fn group_id(value: &str) -> Result<()> {
     Ok(())
 }
 
+/// A call id comes from the `calls` webhook and always starts with `wacid.`; anything
+/// else is a typo or a message id, which Meta would refuse after a round trip.
+pub fn call_id(value: &str) -> Result<()> {
+    not_blank(value, "call id")?;
+    if !value.trim().starts_with("wacid.") {
+        return Err(Error::validation(
+            "call id must start with 'wacid.' (from the calls webhook)",
+        ));
+    }
+    Ok(())
+}
+
 /// A Graph API version such as `v27.0`.
 pub fn graph_version(value: &str) -> Result<()> {
     let valid = value

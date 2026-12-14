@@ -155,8 +155,9 @@ Known exceptions, each for a reason; don't add more without one:
   and `group members remove`. Join requests take `approve`/`reject`.
 - **Names that keep Meta's word**: `number add` and `media upload` (Meta adds a number
   and uploads media), `number oba apply` (Meta calls it applying for OBA),
-  and `send call-permission` beside `calling permission`, because one sends a message and
-  the other reads a setting.
+  `send call-permission` beside `calling permission`, because one sends a message and
+  the other reads a setting, and `calling call reject|terminate`, which are Meta's call
+  actions, not CRUD verbs.
 
 ## How to add a command
 

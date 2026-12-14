@@ -7,8 +7,9 @@ via the Cloud API `/{phone-number-id}/settings` node (the `calling` object).
 paloma calling <verb> [flags]
 ```
 
-This covers the calling **configuration**. Real-time call control (placing and
-answering calls) is a separate, larger surface and is not implemented.
+This covers the calling **configuration**, plus the two call actions that need no media
+stack: rejecting and ending a live call (`paloma calling call`). Placing and answering calls
+needs an SDP offer or answer from a live WebRTC stack, so it is not implemented.
 
 ## `paloma calling get`
 
@@ -169,6 +170,30 @@ Shows whether you can call this person, and how much of each limit is used for s
 requests and starting calls. A successful read exits `0` even when the status is `no_permission`.
 On a number using quality-based calling, Meta also reports `permanent` when nothing is stored,
 so there `permanent` means callable and doesn't by itself show that the person approved.
+
+## `paloma calling call`
+
+```bash
+paloma calling call reject wacid.ABGGFjFVU2AfAgo6V-Hc5eCgK5Gh --yes
+paloma calling call terminate wacid.ABGGFjFVU2AfAgo6V-Hc5eCgK5Gh --yes -q   # prints the call id
+```
+
+`reject` refuses an incoming call that hasn't been accepted; `terminate` ends an active one. Both
+`POST /{phone-number-id}/calls` and work only on a number that uses Graph call signalling (SIP
+off); with SIP on, your SIP server controls the call.
+
+- The call id (`wacid.…`) comes from the `calls` webhook; watch for it with
+  `paloma webhook listen`. An id that doesn't start with `wacid.` exits `5` before any request.
+- Reject within about 30 to 60 seconds of the connect webhook. After that, WhatsApp ends the call
+  as "Not Answered" on its own and sends a terminate webhook.
+- Send `terminate` even after an RTCP BYE in the media path, so the call is priced accurately.
+  You don't need it when the caller hangs up.
+- When your token reaches more than one Messaging account on the number, pass the global
+  `--messaging-account-id` (or `PALOMA_MESSAGING_ACCOUNT_ID`), and use the same account on every
+  request for the call.
+
+Both cut off the caller, so they confirm: pass `--yes` in scripts, or they exit `5` without a
+TTY. `-q` prints the call id.
 
 ## `paloma calling analytics`
 

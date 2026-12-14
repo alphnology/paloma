@@ -363,7 +363,7 @@ error: text body is 5000 chars; max is 4096        # exit 5
 | `template` | list · get · create · watch · update · delete · namespace · archive · unarchive · unpause · library · compare · migrate · preview · upsert · group · analytics |
 | `media` | upload · get · download · delete |
 | `message` | read · typing · history |
-| `calling` | get · enable · disable · set · sip · codecs · voicemail · hours · permission · analytics |
+| `calling` | get · enable · disable · set · sip · codecs · voicemail · hours · permission · analytics · call |
 | `flow` | list · get · create · update · publish · deprecate · delete · assets · migrate · key |
 | `webhook` | get · subscribe · unsubscribe · fields · version · listen · verify-url · simulate |
 | `number` | list · get · quality · health · add · register · deregister · verification · name · visibility · pin · username · contacts · settings · oba · compliance |
