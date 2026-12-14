@@ -26,7 +26,7 @@ equivalent).
 | `--graph-url <url>` | | Graph API base URL for tests and proxies (hidden; also `PALOMA_GRAPH_URL`) |
 | `--yes` | `-y` | Skip confirmation prompts for destructive ops |
 | `--help` | `-h` | Show help for any command |
-| `--version` | `-V` | Print version |
+| `--version` | `-V` | Print version, and the build commit when built from a git checkout |
 
 `--yes` is honored by commands that confirm before a disruptive write (e.g.
 `webhook subscribe`/`unsubscribe`/`fields set`, `number deregister`): pass it to

@@ -36,7 +36,7 @@ New here? Start with [Installation](installation.md) → [Getting started](getti
 | `paloma group` | create · list · get · update · delete · invite · members · requests · pin | [commands/group.md](commands/group.md) |
 | `paloma auth` | login · status · logout | [commands/auth.md](commands/auth.md) |
 | `paloma config`, `paloma configure` | list · get · set · unset · use · path; guided setup | [commands/config.md](commands/config.md) |
-| `paloma version` | the installed version | |
+| `paloma version` | the installed version and build commit | |
 | `paloma link` | create (offline) | [commands/link.md](commands/link.md) |
 | `paloma export` · `apply` · `diff` | your WhatsApp setup as code (declarative YAML: Account, Calling, Profile, Number, PhoneSettings, Commerce, ConversationalAutomation, QrCode, Template, Webhook) | [commands/manifests.md](commands/manifests.md) |
 | `paloma completion` | bash · zsh · fish · powershell · elvish | [commands/completion.md](commands/completion.md) |

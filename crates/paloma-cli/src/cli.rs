@@ -15,7 +15,7 @@ use crate::commands::Command;
 #[derive(Debug, Parser)]
 #[command(
     name = "paloma",
-    version,
+    version = crate::commands::version::VERSION_LINE.as_str(),
     propagate_version = true,
     max_term_width = 100
 )]

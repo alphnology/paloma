@@ -489,3 +489,38 @@ fn string_literals(text: &str) -> Vec<(usize, String)> {
     }
     out
 }
+
+#[test]
+fn version_names_the_build_commit_and_keeps_quiet_output_bare() {
+    let home = TempDir::new().unwrap();
+    let version = env!("CARGO_PKG_VERSION");
+
+    paloma(None, &home)
+        .args(["version", "-q"])
+        .assert()
+        .success()
+        .stdout(format!("{version}\n"));
+
+    let out = paloma(None, &home)
+        .args(["version", "-o", "json"])
+        .output()
+        .unwrap();
+    assert!(out.status.success());
+    let body = stdout_json(&out);
+    assert_eq!(body["paloma"], version);
+    // A build without a git checkout has no commit; with one it is a short sha.
+    if let Some(commit) = body.get("commit") {
+        let commit = commit.as_str().expect("commit is a string");
+        let sha = commit.strip_suffix("-dirty").unwrap_or(commit);
+        assert!(
+            sha.len() >= 7 && sha.chars().all(|c| c.is_ascii_hexdigit()),
+            "not a short sha: {commit}"
+        );
+    }
+
+    paloma(None, &home)
+        .arg("--version")
+        .assert()
+        .success()
+        .stdout(predicate::str::starts_with(format!("paloma {version}")));
+}
