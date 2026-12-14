@@ -196,6 +196,12 @@ compared whole, since Meta replaces them wholesale). Read-only, Meta-managed fie
   A field left out of `fields` is removed with a scoped `DELETE /{app-id}/subscriptions`,
   because Meta's subscribe call only adds. An empty `fields: []` is refused (exit `5`):
   leave `fields` out to keep the subscription as it is.
+  Adding fields reuses the app's own default callback URL. `callbackUrl` is never sent as
+  the app default, because that default applies to every WABA on the app. If the app has
+  none yet, `apply` exits `5` and asks you to set it with
+  `paloma webhook fields set --callback-url`. Graph takes that callback only with a verify
+  token, and checks the app's endpoint with it, so adding fields also needs `verifyToken`:
+  the token the app's endpoint expects. Without one, `apply` exits `5` before any write.
   Phone-number callback overrides are outside this WABA-scoped kind; manage them with
   `paloma webhook subscribe --number`. There is no deletion semantics; remove a webhook
   with `paloma webhook unsubscribe`.

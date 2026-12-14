@@ -207,9 +207,9 @@ async fn webhook_fields_removed_are_a_scoped_delete_and_an_empty_list_is_refused
     );
     assert_eq!(fewer.confirm, Some(webhook::FIELDS_CONFIRM));
 
-    let both = plan(&server, Kind::Webhook, json!({ "fields": ["flows"] }))
-        .await
-        .unwrap();
+    // Adding resends the app's callback, which Graph takes only with its token (#194).
+    let spec = json!({ "verify_token": "t", "fields": ["flows"] });
+    let both = plan(&server, Kind::Webhook, spec).await.unwrap();
     assert_eq!(
         both.requests.len(),
         2,
@@ -238,6 +238,84 @@ async fn webhook_fields_removed_are_a_scoped_delete_and_an_empty_list_is_refused
         .await
         .unwrap();
     assert_eq!(removal.requests.len(), 1);
+}
+
+#[tokio::test]
+async fn webhook_fields_never_make_the_spec_callback_the_app_default() {
+    let server = MockServer::start().await;
+    Mock::given(method("GET"))
+        .and(path(format!("/v26.0/{WABA}/subscribed_apps")))
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "data": [{ "override_callback_uri": "https://number.example.com" }] }),
+        ))
+        .mount(&server)
+        .await;
+    // The number's own webhook configuration, which the callback check may read too.
+    Mock::given(method("GET"))
+        .and(path(format!("/v26.0/{PHONE}")))
+        .respond_with(
+            ResponseTemplate::new(200).set_body_json(json!({ "webhook_configuration": {
+            "whatsapp_business_account": "https://number.example.com" } })),
+        )
+        .mount(&server)
+        .await;
+    let no_default = json!({ "data": [{ "object": "whatsapp_business_account",
+        "fields": [{ "name": "messages" }] }] });
+    Mock::given(method("GET"))
+        .and(path("/v26.0/333/subscriptions"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(no_default))
+        .mount(&server)
+        .await;
+    let spec = json!({ "callback_url": "https://number.example.com",
+        "verify_token": "t", "fields": ["messages", "calls"] });
+    let err = plan(&server, Kind::Webhook, spec).await.unwrap_err();
+    assert_eq!(err.exit_code().code(), 5);
+    let text = err.to_string();
+    assert!(
+        text.contains("fields set --callback-url") && !text.contains("number.example.com"),
+        "{text}"
+    );
+    assert_eq!(writes(&server).await, 0);
+
+    // With an app default, the fields write keeps that one and never the spec's, and sends
+    // it with the token: Graph refuses one without the other (#194).
+    let with_default = json!({ "data": [{ "object": "whatsapp_business_account",
+        "callback_url": "https://app.example.com", "fields": [{ "name": "messages" }] }] });
+    let server = graph("333/subscriptions", with_default).await;
+    let err = plan(
+        &server,
+        Kind::Webhook,
+        json!({ "fields": ["messages", "calls"] }),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(err.exit_code().code(), 5);
+    assert!(err.to_string().contains("--verify-token-stdin"), "{err}");
+    // A removal alone resends no callback, so it needs no token.
+    let removal = plan(&server, Kind::Webhook, json!({ "fields": ["messages"] })).await;
+    assert!(removal.is_ok(), "{removal:?}");
+
+    let with_default = json!({ "data": [{ "object": "whatsapp_business_account",
+        "callback_url": "https://app.example.com", "fields": [{ "name": "messages" }] }] });
+    let server = graph("333/subscriptions", with_default).await;
+    let added = plan(
+        &server,
+        Kind::Webhook,
+        json!({ "verify_token": "APP_TOKEN", "fields": ["messages", "calls"] }),
+    )
+    .await
+    .unwrap();
+    let url = added.requests[0].describe("https://g", "v26.0")["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert!(url.contains("callback_url=https"), "{url}");
+    assert!(url.contains("app.example.com"), "{url}");
+    assert!(
+        url.contains("verify_token="),
+        "never a callback without its token: {url}"
+    );
+    assert!(!url.contains("APP_TOKEN"), "the token is redacted: {url}");
 }
 
 #[tokio::test]
