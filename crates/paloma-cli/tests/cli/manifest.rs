@@ -531,7 +531,7 @@ async fn template_apply_still_creates_when_no_page_has_it() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn webhook_manifest_stays_waba_scoped_when_the_phone_has_an_override() {
+async fn webhook_manifest_follows_the_number_override_meta_delivers_to() {
     let graph = MockServer::start().await;
     let home = TempDir::new().unwrap();
     Mock::given(method("GET"))
@@ -547,7 +547,7 @@ async fn webhook_manifest_stays_waba_scoped_when_the_phone_has_an_override() {
     Mock::given(method("GET")).and(path(format!("/{V}/{PHONE}")))
         .and(query_param("fields", "webhook_configuration"))
         .respond_with(ResponseTemplate::new(200).set_body_json(json!({"webhook_configuration":{"phone_number":"https://example.com/number","application":"https://example.com/app"}})))
-        .expect(0).mount(&graph).await;
+        .expect(2).mount(&graph).await;
     Mock::given(method("GET"))
         .and(path(format!("/{V}/333/subscriptions")))
         .respond_with(ResponseTemplate::new(200).set_body_json(
@@ -568,7 +568,15 @@ async fn webhook_manifest_stays_waba_scoped_when_the_phone_has_an_override() {
         String::from_utf8_lossy(&out.stderr)
     );
     let manifest = stdout_json(&out);
-    assert_eq!(manifest["spec"]["callbackUrl"], "https://example.com/waba");
+    // The number's own override wins over the WABA's, so that's what export reports.
+    assert_eq!(
+        manifest["spec"]["callbackUrl"],
+        "https://example.com/number"
+    );
+    assert_eq!(
+        manifest["metadata"]["phoneNumberId"], PHONE,
+        "the file names the number"
+    );
     let file = home.path().join("webhook.json");
     std::fs::write(&file, manifest.to_string()).unwrap();
     paloma(Some(&graph), &home)

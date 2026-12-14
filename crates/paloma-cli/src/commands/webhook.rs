@@ -140,7 +140,7 @@ impl WebhookCommand {
                     }
                 };
                 if !app.confirm_or_abort(if number {
-                    "change the phone-number webhook callback"
+                    webhook::NUMBER_CALLBACK_CONFIRM
                 } else {
                     webhook::SUBSCRIBE_CONFIRM
                 })? {

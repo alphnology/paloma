@@ -177,9 +177,17 @@ compared whole, since Meta replaces them wholesale). Read-only, Meta-managed fie
     media header or a carousel can't be edited this way, because its media must be
     re-uploaded. `apply` refuses it (exit 5) and asks you to declare its full
     `components`.
-- <a name="webhook"></a>**Webhook** is the webhook configuration (WABA-scoped), with two
-  aspects in one spec: `callbackUrl` (mapped to the per-WABA `override_callback_uri`) and
-  an optional `fields` list (the app-level subscribed event types). `apply` reconciles
+- <a name="webhook"></a>**Webhook** is the webhook configuration, with two aspects in one
+  spec: `callbackUrl` and an optional `fields` list (the app-level subscribed event types).
+  Meta delivers to the number's own alternate callback first, then the WABA's, then the
+  app's default. With a phone number in scope (`metadata.phoneNumberId`, `--phone-number-id`
+  or the profile), `diff` and `export` compare against the callback Meta delivers to that
+  number, and `callbackUrl` is written as the number's own alternate callback, the level
+  that wins. `export` records the number in `metadata.phoneNumberId`, so applying the file
+  elsewhere targets the same number. Meta needs an app subscribed to the WABA first, so
+  `apply` exits `5` without one (`paloma webhook subscribe`). Without a number, only the
+  WABA's `override_callback_uri` is read and written. The plan line names the target and
+  the level the current URL comes from: `number 111 callback_url https://a (waba) -> https://b`. `apply` reconciles
   each independently and writes only what changed. Any change confirms first, like
   `webhook subscribe` and `webhook fields set`, and `callbackUrl` must be an https URL, as
   there. `verifyToken` is a write-only secret:
@@ -202,8 +210,7 @@ compared whole, since Meta replaces them wholesale). Read-only, Meta-managed fie
   `paloma webhook fields set --callback-url`. Graph takes that callback only with a verify
   token, and checks the app's endpoint with it, so adding fields also needs `verifyToken`:
   the token the app's endpoint expects. Without one, `apply` exits `5` before any write.
-  Phone-number callback overrides are outside this WABA-scoped kind; manage them with
-  `paloma webhook subscribe --number`. There is no deletion semantics; remove a webhook
+  There is no deletion semantics; remove a webhook
   with `paloma webhook unsubscribe`.
 
   ```yaml

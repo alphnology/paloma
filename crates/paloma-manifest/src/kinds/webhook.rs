@@ -1,4 +1,6 @@
-//! The WABA callback override plus the app-level field subscription.
+//! The callback Meta delivers to plus the app-level field subscription. With a phone number
+//! in scope, `callbackUrl` is that number's own override, the level Meta delivers to first;
+//! without one it's the WABA override.
 
 use paloma_core::{Error, Result};
 use paloma_graph::api::webhook;
@@ -36,9 +38,10 @@ async fn subscriptions(cx: Cx<'_>) -> Result<(AppChoice, Value)> {
 pub async fn export(cx: Cx<'_>) -> Result<Vec<Value>> {
     let waba = cx.scope.require_waba_id()?;
     let mut spec = Map::new();
-    if let Some(url) =
-        paloma_graph::lookup::current_callback_url(cx.client, waba, cx.scope.phone_number_id())
+    if let Some((_, url)) =
+        paloma_graph::lookup::current_callback(cx.client, waba, cx.scope.phone_number_id())
             .await?
+            .callback
     {
         spec.insert("callback_url".into(), url.into());
     }
@@ -77,37 +80,22 @@ pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
     let mut callback_changes = false;
 
     if let Some(desired) = text("callback_url") {
-        // The same checks as `webhook subscribe`, before any read.
-        webhook::check_callback_url(desired, "callbackUrl")?;
-        let current =
-            paloma_graph::lookup::current_callback_url(cx.client, waba, cx.scope.phone_number_id())
-                .await?;
-        if current.as_deref() != Some(desired) {
-            let token = verify_token.ok_or_else(|| {
-                Error::validation("Webhook change needs a 'verifyToken' in the spec (a secret), or use `paloma webhook subscribe`")
-            })?;
-            plan.changes.push(format!(
-                "callback_url {} -> {desired}",
-                current.as_deref().unwrap_or("(none)")
-            ));
-            preview.insert(
-                "override".into(),
-                json!({ "override_callback_uri": desired, "verify_token": "******" }),
-            );
-            plan.requests.push(webhook::subscribe(waba, desired, token));
-            callback_changes = true;
-        }
+        callback_changes =
+            plan_callback(cx, waba, desired, verify_token, &mut plan, &mut preview).await?;
     }
 
-    let fields_change = plan_fields(cx, spec, verify_token, &mut plan, &mut preview).await?;
+    let fields_change = plan_fields(cx, spec, &mut plan, &mut preview).await?;
 
     if !plan.requests.is_empty() {
         plan.preview = Some(Value::Object(preview));
         // The same guards as `webhook subscribe` and `webhook fields set`: either changes
         // what production receives.
-        plan.confirm = Some(match (callback_changes, fields_change) {
-            (true, true) => webhook::SUBSCRIBE_AND_FIELDS_CONFIRM,
-            (true, false) => webhook::SUBSCRIBE_CONFIRM,
+        let number = cx.scope.phone_number_id().is_some();
+        plan.confirm = Some(match (callback_changes, fields_change, number) {
+            (true, true, true) => webhook::NUMBER_CALLBACK_AND_FIELDS_CONFIRM,
+            (true, false, true) => webhook::NUMBER_CALLBACK_CONFIRM,
+            (true, true, false) => webhook::SUBSCRIBE_AND_FIELDS_CONFIRM,
+            (true, false, false) => webhook::SUBSCRIBE_CONFIRM,
             _ => webhook::FIELDS_CONFIRM,
         });
     }
@@ -118,7 +106,6 @@ pub async fn plan(cx: Cx<'_>, spec: &Value) -> Result<KindPlan> {
 async fn plan_fields(
     cx: Cx<'_>,
     spec: &Value,
-    verify_token: Option<&str>,
     plan: &mut KindPlan,
     preview: &mut Map<String, Value>,
 ) -> Result<bool> {
@@ -157,6 +144,7 @@ async fn plan_fields(
             // Only the app's own default callback: `callbackUrl` is a WABA or number override,
             // and sending it here would make it every WABA's default.
             let callback = webhook::app_callback_url(&subs);
+            let verify_token = spec_text(spec, "verify_token");
             if !added.is_empty() {
                 check_app_callback(&app_id, callback.as_deref(), verify_token)?;
             }
@@ -228,4 +216,52 @@ fn no_app_default(app_id: &str) -> Error {
         "app {app_id} has no default webhook callback URL, and adding fields would need one; \
          set it with `paloma webhook fields set --callback-url <URL> --app-id {app_id}` first"
     ))
+}
+
+/// The callback part of a plan; whether it changes anything.
+async fn plan_callback(
+    cx: Cx<'_>,
+    waba: &str,
+    desired: &str,
+    verify_token: Option<&str>,
+    plan: &mut KindPlan,
+    preview: &mut Map<String, Value>,
+) -> Result<bool> {
+    // The same checks as `webhook subscribe`, before any read.
+    webhook::check_callback_url(desired, "callbackUrl")?;
+    let phone = cx.scope.phone_number_id();
+    let live = paloma_graph::lookup::current_callback(cx.client, waba, phone).await?;
+    let current = live.callback;
+    if current.as_ref().map(|(_, url)| url.as_str()) != Some(desired) {
+        let token = verify_token.ok_or_else(|| {
+                Error::validation("Webhook change needs a 'verifyToken' in the spec (a secret), or use `paloma webhook subscribe`")
+            })?;
+        if phone.is_some() && !live.app_subscribed {
+            return Err(Error::validation(format!(
+                "no app is subscribed to WABA {waba}, and Meta needs one before a number can \
+                 have its own callback; run `paloma webhook subscribe` first"
+            )));
+        }
+        // Write the level Meta delivers to first: the number's own override when there's
+        // a number, or a WABA override it would still shadow. The line names the target,
+        // and the level the current URL comes from.
+        let target = phone.map_or_else(|| format!("waba {waba}"), |p| format!("number {p}"));
+        let from = current.as_ref().map_or_else(
+            || "(none)".to_owned(),
+            |(at, url)| format!("{url} ({})", at.as_str()),
+        );
+        plan.changes
+            .push(format!("{target} callback_url {from} -> {desired}"));
+        let hidden = json!({ "override_callback_uri": desired, "verify_token": "******" });
+        if let Some(phone) = phone {
+            preview.insert("number_override".into(), hidden);
+            plan.requests
+                .push(webhook::number_callback(phone, desired, Some(token)));
+        } else {
+            preview.insert("override".into(), hidden);
+            plan.requests.push(webhook::subscribe(waba, desired, token));
+        }
+        return Ok(true);
+    }
+    Ok(false)
 }

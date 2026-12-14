@@ -13,6 +13,32 @@ pub const FIELDS_CONFIRM: &str = "change the app's webhook subscriptions";
 /// What changing both confirms.
 pub const SUBSCRIBE_AND_FIELDS_CONFIRM: &str =
     "change the WABA webhook callback and the app's webhook subscriptions";
+/// What changing the phone number's own callback confirms.
+pub const NUMBER_CALLBACK_CONFIRM: &str = "change the phone-number webhook callback";
+/// What changing the number's callback and the app's fields confirms.
+pub const NUMBER_CALLBACK_AND_FIELDS_CONFIRM: &str =
+    "change the phone-number webhook callback and the app's webhook subscriptions";
+
+/// Where a callback URL is set. Meta delivers to the first one set, in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallbackLevel {
+    /// The phone number's alternate callback (`webhook_configuration.override_callback_uri`).
+    Number,
+    /// The WABA's alternate callback (`subscribed_apps` `override_callback_uri`).
+    Waba,
+    /// The app's default callback.
+    App,
+}
+
+impl CallbackLevel {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Number => "number",
+            Self::Waba => "waba",
+            Self::App => "app",
+        }
+    }
+}
 
 /// A callback Meta will accept: an https URL within the length limit. `what` names the
 /// input in the error (`--callback-url`, or `callbackUrl` in a manifest).
@@ -235,22 +261,29 @@ pub fn number_override_callback(config: &Value) -> Option<String> {
 
 /// Effective delivery prefers a number override, then the WABA override, then the app.
 pub fn effective_callback(config: &Value, waba_override: Option<&str>) -> Option<String> {
+    effective_callback_level(config, waba_override).map(|(_, url)| url)
+}
+
+/// [`effective_callback`], with the level the URL is set at.
+pub fn effective_callback_level(
+    config: &Value,
+    waba_override: Option<&str>,
+) -> Option<(CallbackLevel, String)> {
+    let at = |pointer: &str| config.pointer(pointer).and_then(Value::as_str);
     [
-        config
-            .pointer("/webhook_configuration/phone_number")
-            .and_then(Value::as_str),
-        config
-            .pointer("/webhook_configuration/whatsapp_business_account")
-            .and_then(Value::as_str),
-        waba_override,
-        config
-            .pointer("/webhook_configuration/application")
-            .and_then(Value::as_str),
+        (
+            CallbackLevel::Number,
+            at("/webhook_configuration/phone_number"),
+        ),
+        (
+            CallbackLevel::Waba,
+            at("/webhook_configuration/whatsapp_business_account"),
+        ),
+        (CallbackLevel::Waba, waba_override),
+        (CallbackLevel::App, at("/webhook_configuration/application")),
     ]
     .into_iter()
-    .flatten()
-    .find(|v| !v.is_empty())
-    .map(str::to_owned)
+    .find_map(|(level, url)| url.filter(|u| !u.is_empty()).map(|u| (level, u.to_owned())))
 }
 
 #[cfg(test)]
@@ -339,5 +372,17 @@ mod tests {
             Some("o")
         );
         assert_eq!(effective_callback(&app_only, None).as_deref(), Some("a"));
+        assert_eq!(
+            effective_callback_level(&all, None),
+            Some((CallbackLevel::Number, "n".into()))
+        );
+        assert_eq!(
+            effective_callback_level(&app_only, Some("o")),
+            Some((CallbackLevel::Waba, "o".into()))
+        );
+        assert_eq!(
+            effective_callback_level(&app_only, None),
+            Some((CallbackLevel::App, "a".into()))
+        );
     }
 }
