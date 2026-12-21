@@ -44,16 +44,41 @@ into a file you can review in a pull request.
 
 ## Quick start
 
-**1. Install.** Download the archive for your platform from the
-[latest GitHub Release](https://github.com/alphnology/paloma/releases/latest). Each one
-ships the binary, man pages and shell completions. Or build from source with a Rust
-toolchain:
+**1. Install.** Choose the method for your platform.
+
+**Homebrew (macOS and Linux)**
 
 ```bash
-git clone https://github.com/alphnology/paloma.git && cd paloma
-cargo install --path crates/paloma-cli
-paloma completion zsh > "${fpath[1]}/_paloma"   # optional: tab completion
+brew install alphnology/tap/paloma
+paloma --version
 ```
+
+Homebrew installs the release binary, man pages and Bash, Zsh and Fish completions.
+To update later, run `brew update && brew upgrade paloma`.
+
+**Binary download (macOS, Linux and Windows)**
+
+Download and unpack the archive matching your operating system and architecture from
+[GitHub Releases](https://github.com/alphnology/paloma/releases/latest). Put `paloma`
+(`paloma.exe` on Windows) on your `PATH`; man pages and completions are included.
+See [Installation](docs/installation.md) for platform details.
+
+<details>
+<summary>Build from source</summary>
+
+With a Rust toolchain installed:
+
+```bash
+git clone https://github.com/alphnology/paloma.git
+cd paloma
+cargo install --path crates/paloma-cli
+paloma --version
+```
+
+For manually installed binaries, generate optional shell completions with
+`paloma completion zsh` (see [shell completion](docs/commands/completion.md)).
+
+</details>
 
 **2. Configure.** You need a Cloud API access token, your WhatsApp Business Account ID
 and a phone-number ID:

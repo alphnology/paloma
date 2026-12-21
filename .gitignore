@@ -24,3 +24,6 @@ local/
 
 # Local agent settings
 .agents/settings.local.json
+
+# Python release tooling
+__pycache__/

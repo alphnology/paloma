@@ -5,11 +5,12 @@ This walks you from a fresh install to a sent message.
 ## 1. Install
 
 ```bash
-cargo install --path crates/paloma-cli   # or download a release archive
-paloma version
+brew install alphnology/tap/paloma
+paloma --version
 ```
 
-See [Installation](installation.md) if `paloma` isn't found.
+Homebrew on macOS/Linux installs the binary, man pages and shell completions.
+For Windows, binary downloads or source builds, see [Installation](installation.md).
 
 ## 2. Authenticate
 
