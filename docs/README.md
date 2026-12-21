@@ -9,7 +9,7 @@ New here? Start with [Installation](installation.md) → [Getting started](getti
 
 | Doc | What it covers |
 |-----|----------------|
-| [Installation](installation.md) | Build and install the `paloma` binary; platform notes |
+| [Installation](installation.md) | Install with Homebrew, release archives or from source; platform notes |
 | [Getting started](getting-started.md) | First-run setup and your first message |
 | [Configuration](configuration.md) | `config.toml`, profiles, env vars, value precedence |
 | [Authentication](authentication.md) | Tokens, the OS keyring, `paloma auth` |
@@ -17,6 +17,7 @@ New here? Start with [Installation](installation.md) → [Getting started](getti
 | [Scripting & automation](scripting.md) | `--output json`, `--quiet`, `--dry-run`, CI usage |
 | [Billing currency](billing-currency.md) | Migrate to INR or BRL billing before Meta's deadlines, then update Paloma |
 | [Architecture](architecture.md) | How the tool is built (for contributors) |
+| [Release distribution](distribution.md) | Release archives, verified Homebrew formula generation and tap PR setup |
 
 ## Command reference
 

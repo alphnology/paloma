@@ -2,14 +2,38 @@
 
 `paloma` is a single static binary: no Node, Python or JVM at runtime.
 
-## Release archives
-
-Each release attaches archives for macOS, Linux and Windows on x86_64 and arm64
-(`paloma-vX.Y.Z-<target>.tar.gz` / `.zip`) plus SHA-256 checksums. Linux builds are
-static (musl). Unpack, put `paloma` on your `PATH`, and you're done:
+## Homebrew (macOS and Linux)
 
 ```bash
-tar xzf paloma-v0.1.0-aarch64-apple-darwin.tar.gz
+brew install alphnology/tap/paloma
+paloma --version
+```
+
+The tap selects the prebuilt ARM64 or x86-64 release for your system. It also installs
+`man paloma` and Bash, Zsh and Fish completions; no Rust toolchain is needed.
+
+To update an existing installation:
+
+```bash
+brew update
+brew upgrade paloma
+```
+
+New versions become available after their update PR is merged in
+[alphnology/homebrew-tap](https://github.com/alphnology/homebrew-tap).
+See [release distribution](distribution.md) for the publishing workflow.
+
+## Release archives
+
+Each [GitHub release](https://github.com/alphnology/paloma/releases/latest) provides
+archives for macOS, Linux and Windows on x86_64 and arm64
+(`paloma-vX.Y.Z-<target>.tar.gz` / `.zip`) plus SHA-256 checksums. Linux builds are
+static (musl). Substitute the release tag and your target in the filename below,
+then put `paloma` on your `PATH`:
+
+```bash
+tar xzf paloma-vX.Y.Z-aarch64-apple-darwin.tar.gz
+mkdir -p ~/.local/bin
 install -m 0755 paloma ~/.local/bin/
 paloma version
 ```

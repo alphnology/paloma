@@ -3,6 +3,7 @@ name: Release
 # Runs when a version tag (v1.2.3) is pushed, e.g. by release-plz merging its release PR.
 # Builds `paloma` for every platform, archives it with the man pages and completions,
 # and attaches the archives plus SHA-256 checksums to the GitHub Release.
+# Once every target is uploaded, generate/test the formula and open a tap update PR.
 
 on:
   push:
@@ -19,6 +20,17 @@ jobs:
       - uses: taiki-e/create-gh-release-action@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+
+  homebrew:
+    needs: build
+    uses: ./.github/workflows/publish-homebrew.yml
+    permissions:
+      contents: read
+    with:
+      tag: ${{ github.ref_name }}
+      publish: true
+    secrets:
+      GH_TOKEN: ${{ secrets.GH_TOKEN }}
 
   build:
     name: build (${{ matrix.target }})
