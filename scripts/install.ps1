@@ -65,6 +65,7 @@ try {
     if ($Matches.ContainsKey(2) -and $Matches[2] -cne $archive) { throw 'Checksum filename mismatch.' }
     $actual = (Get-FileHash -LiteralPath (Join-Path $tmp $archive) -Algorithm SHA256).Hash
     if ($actual -ine $expected) { throw 'SHA-256 checksum mismatch; existing installation unchanged.' }
+    Add-Type -AssemblyName System.IO.Compression
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::OpenRead((Join-Path $tmp $archive))
     try {
