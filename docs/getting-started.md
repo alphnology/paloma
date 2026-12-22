@@ -1,5 +1,8 @@
 # Getting started
 
+For macOS/Linux shell and Windows PowerShell installers, see
+[Installation](installation.md#install-scripts).
+
 This walks you from a fresh install to a sent message.
 
 ## 1. Install

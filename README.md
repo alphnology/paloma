@@ -56,6 +56,23 @@ paloma --version
 Homebrew installs the release binary, man pages and Bash, Zsh and Fish completions.
 To update later, run `brew update && brew upgrade paloma`.
 
+**Install script (macOS and Linux)**
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/alphnology/paloma/main/scripts/install.sh | sh
+```
+
+**Install script (Windows PowerShell)**
+
+```powershell
+& ([scriptblock]::Create((Invoke-RestMethod https://raw.githubusercontent.com/alphnology/paloma/main/scripts/install.ps1)))
+```
+
+The scripts verify release checksums and install for your user. Add the printed
+installation directory to `PATH`, then run `paloma --version`. For a pinned version,
+custom directory, or downloading the script for review, see
+[Installation](docs/installation.md#install-scripts).
+
 **Binary download (macOS, Linux and Windows)**
 
 Download and unpack the archive matching your operating system and architecture from

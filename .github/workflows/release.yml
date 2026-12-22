@@ -20,6 +20,11 @@ jobs:
       - uses: taiki-e/create-gh-release-action@v1
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Attach installation scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: gh release upload "$RELEASE_TAG" scripts/install.sh scripts/install.ps1 --clobber
 
   homebrew:
     needs: build

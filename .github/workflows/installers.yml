@@ -1,0 +1,56 @@
+name: Installers
+
+on:
+  pull_request:
+    paths:
+      - 'scripts/install.sh'
+      - 'scripts/install.ps1'
+      - 'scripts/test-installers.*'
+      - '.github/workflows/installers.yml'
+      - '.github/workflows/release.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/install.sh'
+      - 'scripts/install.ps1'
+      - 'scripts/test-installers.*'
+      - '.github/workflows/installers.yml'
+      - '.github/workflows/release.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: installers-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unix:
+    name: Shell installer (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: sh -n scripts/install.sh
+      - run: python3 scripts/test-installers.py -v
+
+  windows:
+    name: Windows installers (PowerShell 5.1 and 7)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Windows PowerShell 5.1
+        run: ./scripts/test-installers.ps1
+        shell: powershell
+      - name: PowerShell 7
+        run: ./scripts/test-installers.ps1
+        shell: pwsh
