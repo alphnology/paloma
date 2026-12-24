@@ -83,6 +83,35 @@ cargo deny check          # when dependencies changed
 - Commands and docs move together: `docs/commands/*.md`, the table in
   `docs/README.md`, and `README.md` when the command list changes.
 
+## macOS CI and Rosetta
+
+CI installs Rust 1.94 to match `rust-toolchain.toml`, including the Intel standard
+library for that toolchain. The Rosetta helper checks the active toolchain's
+installed targets before compilation. The MSRV job uses `cargo +1.88 check`
+explicitly so the repository override cannot silently select Rust 1.94 instead.
+
+The macOS test job uses one Apple Silicon `macos-latest` runner for native ARM64
+workspace tests, macOS installer contracts, and Intel execution through Rosetta.
+This avoids scheduling a second macOS runner for the installer workflow. Linux
+installer and Windows PowerShell checks remain in the installer workflow.
+
+The native and Intel distribution binaries are built with the `dist` profile,
+verified using `lipo` (input file before `-verify_arch` for Xcode compatibility),
+and smoke-tested with `--version`. Intel tests use Cargo's explicit
+`arch -x86_64` runner. Test debug symbols are disabled to fit both target trees
+on the hosted runner disk. CI installs Rosetta if missing on the disposable
+runner; the local helper reports a missing installation without changing the Mac.
+
+On an Apple Silicon Mac with Rosetta already installed:
+
+```sh
+rustup target add --toolchain 1.94 x86_64-apple-darwin
+sh scripts/preflight-macos-rosetta.sh
+```
+
+These commands run isolated workspace tests and a version smoke check; they do
+not configure profiles, access the keyring, or send requests to the live Graph API.
+
 ## Pull requests
 
 - The title is a Conventional Commit subject; it becomes the squash commit on `main`.
