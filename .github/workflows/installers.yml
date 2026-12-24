@@ -27,12 +27,9 @@ concurrency:
 
 jobs:
   unix:
-    name: Shell installer (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    # macOS installer contracts share the native/Rosetta runner in CI.
+    name: Shell installer (ubuntu-latest)
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
