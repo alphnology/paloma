@@ -85,7 +85,7 @@ cargo deny check          # when dependencies changed
 
 ## macOS CI and Rosetta
 
-The macOS test job uses one Apple Silicon `macos-15` runner for native ARM64
+The macOS test job uses one Apple Silicon `macos-latest` runner for native ARM64
 workspace tests, macOS installer contracts, and Intel execution through Rosetta.
 This avoids scheduling a second macOS runner for the installer workflow. Linux
 installer and Windows PowerShell checks remain in the installer workflow.
