@@ -85,6 +85,11 @@ cargo deny check          # when dependencies changed
 
 ## macOS CI and Rosetta
 
+CI installs Rust 1.94 to match `rust-toolchain.toml`, including the Intel standard
+library for that toolchain. The Rosetta helper checks the active toolchain's
+installed targets before compilation. The MSRV job uses `cargo +1.88 check`
+explicitly so the repository override cannot silently select Rust 1.94 instead.
+
 The macOS test job uses one Apple Silicon `macos-latest` runner for native ARM64
 workspace tests, macOS installer contracts, and Intel execution through Rosetta.
 This avoids scheduling a second macOS runner for the installer workflow. Linux

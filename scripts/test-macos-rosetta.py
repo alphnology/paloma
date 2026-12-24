@@ -29,6 +29,11 @@ class RosettaPreflightTests(unittest.TestCase):
         self.tool('uname', '''#!/bin/sh
 case "$1" in -s) echo "$FIXTURE_OS";; -m) echo "$FIXTURE_ARCH";; esac
 ''')
+        self.tool('rustup', '''#!/bin/sh
+[ "$*" = 'target list --installed' ] || exit 1
+printf '%s\n' aarch64-apple-darwin
+if [ -z "${MISSING_TARGET:-}" ]; then printf '%s\n' x86_64-apple-darwin; fi
+''')
         self.tool('cargo', '''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
@@ -109,6 +114,13 @@ sys.exit(1 if os.environ.get('WRONG_BINARY_ARCH') else 0)
     def test_missing_rosetta_fails_before_compilation(self):
         self.env['MISSING_ROSETTA'] = '1'
         self.run_script(success=False)
+        self.assertFalse(any(e['tool'] == 'cargo' for e in self.events()))
+
+    def test_missing_target_for_active_toolchain_fails_before_compilation(self):
+        self.env['MISSING_TARGET'] = '1'
+        result = self.run_script(success=False)
+        self.assertIn('active Rust toolchain', result.stderr)
+        self.assertIn('rustup target add x86_64-apple-darwin', result.stderr)
         self.assertFalse(any(e['tool'] == 'cargo' for e in self.events()))
 
     def test_workspace_test_failure_stops_distribution_build(self):
